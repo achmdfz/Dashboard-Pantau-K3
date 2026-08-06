@@ -1,0 +1,131 @@
+import { useState, useEffect, useRef } from 'react';
+import { AlertTriangle, Clock } from 'lucide-react';
+import { getRecentViolations } from '../../services/api';
+import { CLASS_LABELS_ID } from '../../constants/masterClasses';
+
+function timeAgo(isoString) {
+  const diff = Math.floor((Date.now() - new Date(isoString)) / 1000);
+  if (diff < 60) return `${diff}d lalu`;
+  if (diff < 3600) return `${Math.floor(diff / 60)}m lalu`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}j lalu`;
+  return new Date(isoString).toLocaleDateString('id-ID', { day: '2-digit', month: 'short' });
+}
+
+function ViolationEntry({ violation, isNew }) {
+  return (
+    <div className={`flex gap-2.5 p-2.5 rounded-lg border border-rose-500/20
+                     bg-rose-500/5 ${isNew ? 'animate-ticker' : ''}`}>
+      {/* Icon */}
+      <div className="flex-shrink-0 w-7 h-7 rounded-lg bg-rose-500/15 border border-rose-500/30
+                      flex items-center justify-center mt-0.5">
+        <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />
+      </div>
+
+      {/* Content */}
+      <div className="min-w-0 flex-1">
+        {/* Camera name + time */}
+        <div className="flex items-center justify-between gap-1 mb-1">
+          <span className="text-xs font-semibold text-sky-400 truncate">{violation.camera_name}</span>
+          <div className="flex items-center gap-1 flex-shrink-0">
+            <Clock className="w-2.5 h-2.5 text-slate-600" />
+            <span className="text-[10px] text-slate-500 font-mono whitespace-nowrap">
+              {timeAgo(violation.timestamp)}
+            </span>
+          </div>
+        </div>
+
+        {/* Location */}
+        <p className="text-[10px] text-slate-500 mb-1.5">{violation.location}</p>
+
+        {/* Missing APD Tags */}
+        <div className="flex flex-wrap gap-1">
+          {violation.missing_apd.map((cls) => (
+            <span key={cls} className="badge-violation text-[9px] px-1.5 py-0.5">
+              {CLASS_LABELS_ID[cls] ?? cls}
+            </span>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function ViolationFeed() {
+  const [violations, setViolations] = useState([]);
+  const [newIds, setNewIds] = useState(new Set());
+  const prevIdsRef = useRef(new Set());
+  const containerRef = useRef(null);
+
+  useEffect(() => {
+    let mounted = true;
+
+    const poll = async () => {
+      const data = await getRecentViolations(15);
+      if (!mounted || !data) return;
+
+      const incoming = Array.isArray(data) ? data : data.items ?? [];
+      const prevIds = prevIdsRef.current;
+      const freshIds = new Set(incoming.filter(v => !prevIds.has(v.id)).map(v => v.id));
+
+      setViolations(incoming);
+      setNewIds(freshIds);
+      prevIdsRef.current = new Set(incoming.map(v => v.id));
+
+      if (freshIds.size > 0) {
+        setTimeout(() => setNewIds(new Set()), 600);
+      }
+    };
+
+    poll();
+    const interval = setInterval(poll, 15000);
+    return () => { mounted = false; clearInterval(interval); };
+  }, []);
+
+  const totalToday = violations.length;
+
+  return (
+    <div className="glass-card flex flex-col h-full overflow-hidden">
+      {/* Header */}
+      <div className="flex items-center justify-between px-3 pt-3 pb-2
+                       dark:border-slate-800 border-slate-200 border-b flex-shrink-0">
+        <div className="flex items-center gap-2">
+          <div className="w-1.5 h-4 rounded-full bg-rose-500" style={{ boxShadow: '0 0 6px #F43F5E' }} />
+          <span className="text-xs font-semibold dark:text-slate-200 text-slate-800 uppercase tracking-wider">Feed Pelanggaran</span>
+        </div>
+        <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-rose-500/10 border border-rose-500/20">
+          <span className="text-xs font-bold text-rose-400">{totalToday}</span>
+          <span className="text-[10px] text-slate-500">hari ini</span>
+        </div>
+      </div>
+
+      {/* Live ticker badge */}
+      <div className="px-3 py-1.5 dark:border-slate-800 border-slate-200 border-b flex-shrink-0">
+        <div className="flex items-center gap-1.5">
+          <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
+          <span className="text-[10px] text-slate-500 font-medium">Update setiap 15 detik</span>
+        </div>
+      </div>
+
+      {/* Scrollable list */}
+      <div
+        ref={containerRef}
+        className="flex-1 overflow-y-auto p-2.5 space-y-2 min-h-0"
+      >
+        {violations.length === 0 ? (
+          <div className="flex flex-col items-center justify-center h-full text-center py-8">
+            <div className="w-12 h-12 rounded-full bg-emerald-500/10 border border-emerald-500/20
+                            flex items-center justify-center mb-3">
+              <AlertTriangle className="w-5 h-5 text-emerald-500" />
+            </div>
+            <p className="text-xs text-slate-500">Tidak ada pelanggaran</p>
+            <p className="text-[10px] text-slate-600 mt-1">Semua area dalam kondisi patuh</p>
+          </div>
+        ) : (
+          violations.map((v) => (
+            <ViolationEntry key={v.id} violation={v} isNew={newIds.has(v.id)} />
+          ))
+        )}
+      </div>
+    </div>
+  );
+}

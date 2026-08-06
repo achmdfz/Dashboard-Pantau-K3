@@ -1,0 +1,149 @@
+import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Activity, FileText, LogOut, Sun, Moon, Zap, Wifi, Shield } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
+import { useTheme } from '../../context/ThemeContext';
+import { getSystemHealth } from '../../services/api';
+
+export default function TopHeader() {
+  const { user, logout } = useAuth();
+  const { isDark, toggle } = useTheme();
+  const navigate = useNavigate();
+  const [health, setHealth] = useState({ jetson_latency_ms: '--', cameras_online: 0, cameras_total: 6, status: 'loading' });
+
+  useEffect(() => {
+    let mounted = true;
+    const poll = async () => {
+      const data = await getSystemHealth();
+      if (mounted) setHealth(data);
+    };
+    poll();
+    const interval = setInterval(poll, 15000);
+    return () => { mounted = false; clearInterval(interval); };
+  }, []);
+
+  const handleLogout = () => {
+    logout();
+    navigate('/login');
+  };
+
+  const systemOnline = health.status !== 'loading' && health.status !== 'error';
+  const latency = health.jetson_latency_ms ?? '--';
+  const isHighLatency = typeof latency === 'number' && latency > 50;
+
+  return (
+    <header
+      id="top-header"
+      className="sticky top-0 z-50 flex items-center justify-between px-4 py-2.5
+                 dark:bg-slate-950/95 bg-white/95
+                 dark:border-slate-800 border-slate-200
+                 border-b backdrop-blur-md"
+      style={{ boxShadow: '0 1px 20px rgba(0,0,0,0.25)' }}
+    >
+      {/* ── LEFT: Logo & Status ── */}
+      <div className="flex items-center gap-4 min-w-0">
+        {/* Logo / Brand */}
+        <Link to="/" className="flex items-center gap-2.5 group flex-shrink-0">
+          <div className="relative w-8 h-8 flex items-center justify-center rounded-lg
+                          bg-sky-500/10 border border-sky-500/30 group-hover:border-sky-400/60 transition-colors">
+            <Zap className="w-4 h-4 text-sky-400" strokeWidth={2.5} />
+            <div className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-sky-400
+                            animate-pulse" style={{ boxShadow: '0 0 6px #38BDF8' }} />
+          </div>
+          <div>
+            <p className="text-sm font-bold leading-tight tracking-tight dark:text-slate-100 text-slate-900
+                          group-hover:text-sky-500 transition-colors">
+              PANTAU APD
+            </p>
+            <p className="text-[10px] leading-tight dark:text-slate-500 text-slate-500 font-medium tracking-wider">
+              PLN IP UBP SEMARANG
+            </p>
+          </div>
+        </Link>
+
+        {/* Divider */}
+        <div className="h-8 w-px dark:bg-slate-800 bg-slate-200 hidden sm:block" />
+
+        {/* System Status */}
+        <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg
+                        bg-emerald-500/5 border border-emerald-500/20">
+          <span className="dot-online" />
+          <span className="text-xs font-semibold text-emerald-400">SISTEM AKTIF</span>
+        </div>
+
+        {/* Camera Count */}
+        <div className="hidden md:flex items-center gap-1.5 text-xs text-slate-400">
+          <Wifi className="w-3.5 h-3.5 text-sky-500" />
+          <span>
+            <span className="text-sky-400 font-semibold">{health.cameras_online}</span>
+            <span className="text-slate-600">/</span>
+            <span className="text-slate-500">{health.cameras_total} kamera</span>
+          </span>
+        </div>
+      </div>
+
+      {/* ── CENTER: Jetson Latency ── */}
+      <div className="flex items-center gap-2">
+        <div className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border font-mono text-xs
+                         ${isHighLatency
+                           ? 'bg-amber-500/10 border-amber-500/30 text-amber-500 dark:text-amber-400'
+                           : 'dark:bg-slate-800/80 bg-slate-100 dark:border-slate-700 border-slate-300 dark:text-slate-300 text-slate-700'}`}>
+          <Activity className={`w-3.5 h-3.5 ${isHighLatency ? 'text-amber-400' : 'text-sky-400'}`} />
+          <span>Jetson:</span>
+          <span className={`font-semibold ${isHighLatency ? 'text-amber-300' : 'text-sky-300'}`}>
+            {typeof latency === 'number' ? `${latency} ms` : latency}
+          </span>
+        </div>
+      </div>
+
+      {/* ── RIGHT: Actions ── */}
+      <div className="flex items-center gap-1">
+        {/* Reports */}
+        <Link
+          to="/reports"
+          id="nav-reports"
+          className="btn-ghost flex items-center gap-1.5 text-xs"
+        >
+          <FileText className="w-3.5 h-3.5" />
+          <span className="hidden sm:inline">Laporan</span>
+        </Link>
+
+        {/* Dark Mode Toggle */}
+        <button
+          id="theme-toggle"
+          onClick={toggle}
+          title={isDark ? 'Ganti ke Light Mode' : 'Ganti ke Dark Mode'}
+          className="btn-ghost p-2"
+        >
+          {isDark
+            ? <Sun className="w-4 h-4 text-amber-400" />
+            : <Moon className="w-4 h-4 text-slate-400" />}
+        </button>
+
+        {/* User / Logout */}
+        {user && (
+          <div className="flex items-center gap-1 ml-1 pl-2 dark:border-slate-800 border-slate-200 border-l">
+            <div className="hidden sm:flex items-center gap-1.5">
+              <div className="w-6 h-6 rounded-full bg-sky-500/20 border border-sky-500/40
+                              flex items-center justify-center text-xs font-bold text-sky-400">
+                {user.avatar}
+              </div>
+              <div className="hidden md:block">
+                <p className="text-xs font-medium dark:text-slate-300 text-slate-700 leading-tight">{user.name}</p>
+                <p className="text-[10px] dark:text-slate-500 text-slate-500 leading-tight capitalize">{user.role}</p>
+              </div>
+            </div>
+            <button
+              id="logout-btn"
+              onClick={handleLogout}
+              title="Logout"
+              className="btn-ghost p-2 text-slate-500 hover:text-rose-400"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+      </div>
+    </header>
+  );
+}

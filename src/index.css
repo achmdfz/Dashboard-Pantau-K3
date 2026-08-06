@@ -1,0 +1,253 @@
+/* ─── Google Font Import (must be before @tailwind) ─ */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ─── CSS Variables (Dark & Light) ──────────────────── */
+:root {
+  --color-primary: #00A3E0;
+  --color-gold: #FFC72C;
+  --color-danger: #F43F5E;
+  --color-success: #10B981;
+}
+
+/* Dark mode scrollbar */
+html.dark {
+  color-scheme: dark;
+  --scrollbar-track: #0F172A;
+  --scrollbar-thumb: #1E293B;
+  --scrollbar-thumb-hover: #334155;
+}
+
+/* Light mode scrollbar */
+html:not(.dark) {
+  color-scheme: light;
+  --scrollbar-track: #E2E8F0;
+  --scrollbar-thumb: #CBD5E1;
+  --scrollbar-thumb-hover: #94A3B8;
+}
+
+/* ─── Base Reset ─────────────────────────────────────── */
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body, #root {
+  min-height: 100%;
+  font-family: 'Inter', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* DARK mode body */
+html.dark body {
+  background-color: #0B0F19;
+  color: #F1F5F9;
+  background-image:
+    radial-gradient(ellipse 80% 50% at 50% -20%, rgba(0, 163, 224, 0.08), transparent),
+    radial-gradient(ellipse 50% 30% at 80% 80%, rgba(255, 199, 44, 0.04), transparent);
+  background-attachment: fixed;
+}
+
+/* LIGHT mode body */
+html:not(.dark) body {
+  background-color: #F1F5F9;
+  color: #0F172A;
+  background-image:
+    radial-gradient(ellipse 80% 50% at 50% -20%, rgba(0, 163, 224, 0.05), transparent),
+    radial-gradient(ellipse 50% 30% at 80% 80%, rgba(255, 199, 44, 0.03), transparent);
+  background-attachment: fixed;
+}
+
+/* PLN Custom Scrollbar */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: var(--scrollbar-track); }
+::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-thumb-hover); }
+
+/* ─── Component Utilities ────────────────────────────── */
+@layer components {
+
+  /* Glassmorphic card — DARK */
+  html.dark .glass-card {
+    background: rgba(15, 23, 42, 0.92);
+    border: 1px solid rgba(51, 65, 85, 0.8);
+    border-radius: 0.75rem;
+    backdrop-filter: blur(8px);
+  }
+
+  /* Glassmorphic card — LIGHT */
+  html:not(.dark) .glass-card {
+    background: rgba(255, 255, 255, 0.92);
+    border: 1px solid rgba(203, 213, 225, 0.8);
+    border-radius: 0.75rem;
+    backdrop-filter: blur(8px);
+  }
+
+  /* Status badges — unchanged (colored, work in both modes) */
+  .badge-violation {
+    @apply px-2 py-0.5 rounded text-xs font-semibold
+           bg-rose-500/10 text-rose-500 border border-rose-500/30;
+  }
+
+  .badge-compliant {
+    @apply px-2 py-0.5 rounded text-xs font-semibold
+           bg-emerald-500/10 text-emerald-600 border border-emerald-500/30;
+  }
+
+  html.dark .badge-violation { @apply text-rose-400; }
+  html.dark .badge-compliant { @apply text-emerald-400; }
+
+  .badge-offline {
+    @apply px-2 py-0.5 rounded text-xs font-semibold
+           bg-slate-400/10 text-slate-500 border border-slate-400/30;
+  }
+
+  .badge-warning {
+    @apply px-2 py-0.5 rounded text-xs font-semibold
+           bg-amber-500/10 text-amber-600 border border-amber-500/30;
+  }
+
+  html.dark .badge-warning { @apply text-amber-400; }
+
+  /* Status dots */
+  .dot-online {
+    @apply w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0;
+    box-shadow: 0 0 6px #10B981, 0 0 12px #10B98160;
+    animation: pulseGlow 2s ease-in-out infinite;
+  }
+  .dot-offline {
+    @apply w-2 h-2 rounded-full bg-slate-400 flex-shrink-0;
+  }
+  .dot-violation {
+    @apply w-2 h-2 rounded-full bg-rose-500 flex-shrink-0;
+    box-shadow: 0 0 6px #F43F5E, 0 0 12px #F43F5E60;
+    animation: pulseGlow 1s ease-in-out infinite;
+  }
+
+  /* Camera feed gradient overlay */
+  .feed-overlay {
+    @apply absolute inset-0 flex flex-col justify-between p-2 pointer-events-none;
+    background: linear-gradient(
+      to bottom,
+      rgba(0,0,0,0.55) 0%,
+      transparent 35%,
+      transparent 65%,
+      rgba(0,0,0,0.65) 100%
+    );
+  }
+
+  /* PLN Cyan glow text */
+  .text-pln-glow {
+    color: #38BDF8;
+    text-shadow: 0 0 10px rgba(56, 189, 248, 0.5);
+  }
+
+  /* Buttons — DARK */
+  html.dark .btn-primary {
+    @apply px-4 py-2 rounded-lg font-semibold text-sm
+           bg-sky-500 hover:bg-sky-400 text-white
+           transition-all duration-200 active:scale-95;
+  }
+  html.dark .btn-ghost {
+    @apply px-3 py-2 rounded-lg font-medium text-sm
+           text-slate-400 hover:text-slate-100 hover:bg-slate-800
+           transition-all duration-200;
+  }
+
+  /* Buttons — LIGHT */
+  html:not(.dark) .btn-primary {
+    @apply px-4 py-2 rounded-lg font-semibold text-sm
+           bg-sky-600 hover:bg-sky-500 text-white
+           transition-all duration-200 active:scale-95;
+  }
+  html:not(.dark) .btn-ghost {
+    @apply px-3 py-2 rounded-lg font-medium text-sm
+           text-slate-600 hover:text-slate-900 hover:bg-slate-200
+           transition-all duration-200;
+  }
+
+  .btn-danger {
+    @apply px-4 py-2 rounded-lg font-semibold text-sm
+           bg-rose-600 hover:bg-rose-500 text-white
+           transition-all duration-200 active:scale-95;
+  }
+
+  /* Input — DARK */
+  html.dark .input-field {
+    @apply w-full px-3 py-2 rounded-lg text-sm
+           bg-slate-800 border border-slate-700
+           text-slate-100 placeholder-slate-500
+           focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500/40
+           transition-all duration-200;
+  }
+  /* Input — LIGHT */
+  html:not(.dark) .input-field {
+    @apply w-full px-3 py-2 rounded-lg text-sm
+           bg-white border border-slate-300
+           text-slate-900 placeholder-slate-400
+           focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500/30
+           transition-all duration-200;
+  }
+
+  /* Keep input-dark alias for back-compat */
+  .input-dark { @apply input-field; }
+
+  /* Section headers — DARK */
+  html.dark .section-header {
+    @apply flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-slate-500 mb-3;
+  }
+  /* Section headers — LIGHT */
+  html:not(.dark) .section-header {
+    @apply flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-slate-400 mb-3;
+  }
+}
+
+/* ─── Animations ─────────────────────────────────────── */
+@keyframes pulseGlow {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.55; }
+}
+@keyframes tickerScroll {
+  from { opacity: 0; transform: translateY(-12px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+@keyframes slideInRight {
+  from { opacity: 0; transform: translateX(16px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+
+.animate-ticker     { animation: tickerScroll 0.4s ease-out; }
+.animate-fade-in    { animation: fadeIn 0.3s ease-out; }
+.animate-slide-right{ animation: slideInRight 0.35s ease-out; }
+
+/* ─── Camera placeholder (offline camera hatching) ─────────────── */
+html.dark .camera-placeholder {
+  @apply absolute inset-0 flex flex-col items-center justify-center gap-2;
+  background: repeating-linear-gradient(
+    -45deg,
+    #0F172A,
+    #0F172A 10px,
+    #0B0F19 10px,
+    #0B0F19 20px
+  );
+}
+
+html:not(.dark) .camera-placeholder {
+  @apply absolute inset-0 flex flex-col items-center justify-center gap-2;
+  background: repeating-linear-gradient(
+    -45deg,
+    #E2E8F0,
+    #E2E8F0 10px,
+    #CBD5E1 10px,
+    #CBD5E1 20px
+  );
+}

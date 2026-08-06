@@ -1,0 +1,17 @@
+# PANTAU APD — Jetson Inference Dependencies
+# Install on JetPack 6.x
+
+# TensorRT and PyCUDA come pre-installed with JetPack.
+# Do NOT install them via pip — use the JetPack-provided versions:
+#   tensorrt        (via JetPack)
+#   pycuda          (via JetPack or: pip install pycuda)
+#   opencv-python   (via JetPack or apt: python3-opencv)
+#   numpy           (via JetPack)
+
+# GStreamer Python bindings come via apt:
+#   sudo apt install python3-gst-1.0 gstreamer1.0-plugins-good \
+#                    gstreamer1.0-plugins-bad gstreamer1.0-libav \
+#                    gstreamer1.0-rtsp
+
+# Additional pure-Python deps (pip install these):
+requests==2.32.3

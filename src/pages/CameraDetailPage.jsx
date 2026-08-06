@@ -1,0 +1,380 @@
+import { useState, useEffect } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
+import {
+  ArrowLeft, Wifi, WifiOff, Settings, Save, X, Check, RefreshCw, Shield, Trash2, AlertTriangle,
+} from 'lucide-react';
+import TopHeader from '../components/layout/TopHeader';
+import { useAuth, ROLES } from '../context/AuthContext';
+import { getCameraById, updateCamera, updateCameraRules, deleteCamera } from '../services/api';
+import { MASTER_CLASSES, CLASS_LABELS_ID, VIOLATION_CLASSES } from '../constants/masterClasses';
+
+export default function CameraDetailPage() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const { isAdmin, isManager } = useAuth();
+
+  const [camera, setCamera] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  // Admin edit state
+  const [editMode, setEditMode]       = useState(false);
+  const [editFields, setEditFields]   = useState({});
+  const [saving, setSaving]           = useState(false);
+  // Admin delete state
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting]           = useState(false);
+
+  // Manager APD rules state
+  const [activeRules, setActiveRules] = useState(new Set());
+  const [rulesSaving, setRulesSaving] = useState(false);
+  const [rulesSaved, setRulesSaved] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    getCameraById(id).then((data) => {
+      if (!mounted || !data) return;
+      setCamera(data);
+      setEditFields({ id: data.id, name: data.name, location: data.location, rtsp: data.rtsp });
+      setActiveRules(new Set(data.required_classes ?? VIOLATION_CLASSES));
+      setLoading(false);
+    });
+    return () => { mounted = false; };
+  }, [id]);
+
+  const handleSaveAdmin = async () => {
+    setSaving(true);
+    const updated = await updateCamera(id, editFields);
+    setCamera(c => ({ ...c, ...updated }));
+    setSaving(false);
+    setEditMode(false);
+  };
+
+  const handleDelete = async () => {
+    if (!confirmDelete) { setConfirmDelete(true); return; }
+    setDeleting(true);
+    await deleteCamera(id);
+    navigate('/', { replace: true });
+  };
+
+  const handleSaveRules = async () => {
+    setRulesSaving(true);
+    await updateCameraRules(id, [...activeRules]);
+    setRulesSaving(false);
+    setRulesSaved(true);
+    setTimeout(() => setRulesSaved(false), 2000);
+  };
+
+  const toggleRule = (cls) => {
+    setActiveRules(prev => {
+      const next = new Set(prev);
+      if (next.has(cls)) next.delete(cls); else next.add(cls);
+      return next;
+    });
+  };
+
+  if (loading) {
+    return (
+      <div className="flex flex-col min-h-screen">
+        <TopHeader />
+        <div className="flex-1 flex items-center justify-center">
+          <div className="text-slate-500 animate-pulse text-sm">Memuat data kamera...</div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!camera) {
+    return (
+      <div className="flex flex-col min-h-screen">
+        <TopHeader />
+        <div className="flex-1 flex items-center justify-center">
+          <div className="text-center">
+            <p className="text-slate-400 mb-3">Kamera tidak ditemukan.</p>
+            <button onClick={() => navigate('/')} className="btn-primary">Kembali ke Dashboard</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const isOffline = camera.status === 'offline';
+
+  return (
+    <div className="flex flex-col min-h-screen">
+      <TopHeader />
+      <main className="flex-1 p-4 max-w-7xl mx-auto w-full space-y-4 animate-fade-in">
+
+        {/* ── Back + Title ── */}
+        <div className="flex items-center gap-3">
+          <button
+            id="back-btn"
+            onClick={() => navigate(-1)}
+            className="btn-ghost p-2 -ml-2"
+          >
+            <ArrowLeft className="w-4 h-4" />
+          </button>
+          <div>
+            <h1 className="text-lg font-bold text-slate-100">{camera.name}</h1>
+            <div className="flex items-center gap-2 mt-0.5">
+              <span className="text-xs font-mono text-sky-400">{camera.id}</span>
+              <span className="text-slate-700">·</span>
+              <span className="text-xs text-slate-500">{camera.location}</span>
+              <span
+                className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border
+                             ${isOffline ? 'text-slate-500 border-slate-700 bg-slate-800'
+                               : camera.status === 'violation'
+                                 ? 'badge-violation'
+                                 : 'badge-compliant'}`}
+              >
+                {isOffline ? 'OFFLINE' : camera.status === 'violation' ? 'PELANGGARAN' : 'PATUH'}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* ── 2-column layout: Stream + Config ── */}
+        <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-4">
+
+          {/* ── Live Focus Window ── */}
+          <div className="glass-card overflow-hidden">
+            <div className="section-header px-4 pt-4 pb-2">
+              {isOffline ? <WifiOff className="w-3 h-3 text-slate-600" /> : <Wifi className="w-3 h-3 text-sky-400" />}
+              Stream Langsung
+            </div>
+            <div className="relative aspect-video bg-slate-900 mx-4 mb-4 rounded-lg overflow-hidden">
+              {isOffline ? (
+                <div className="camera-placeholder">
+                  <WifiOff className="w-12 h-12 text-slate-700" />
+                  <span className="text-sm text-slate-600 font-medium">KAMERA OFFLINE</span>
+                  <span className="text-xs text-slate-700">{camera.rtsp}</span>
+                </div>
+              ) : (
+                <>
+                  {/* video element — attach HLS/WebRTC in production */}
+                  {/* <video ref={videoRef} autoPlay muted playsInline className="w-full h-full object-cover" /> */}
+                  <div className="absolute inset-0 bg-slate-900 flex items-center justify-center"
+                       style={{
+                         background: `repeating-linear-gradient(-45deg,#0F172A,#0F172A 10px,#0B0F19 10px,#0B0F19 20px)`,
+                       }}>
+                    <div className="text-center opacity-25">
+                      <Wifi className="w-14 h-14 text-sky-400 mx-auto mb-2" />
+                      <p className="text-xs text-sky-400 font-mono">{camera.rtsp}</p>
+                    </div>
+                  </div>
+
+                  {/* Status overlay */}
+                  <div className="feed-overlay">
+                    <div className="flex items-start justify-between">
+                      <span className="text-[10px] font-mono text-pln-glow">{camera.id}</span>
+                      <div className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/50">
+                        <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
+                        <span className="text-[9px] font-bold text-rose-400">LIVE</span>
+                      </div>
+                    </div>
+                    <div className="flex items-end justify-between">
+                      <span className="text-xs font-semibold text-white">{camera.name}</span>
+                      <div className="flex gap-2 font-mono text-[10px] text-slate-400">
+                        {camera.fps > 0 && <span className="bg-black/50 px-1.5 py-0.5 rounded">{camera.fps} FPS</span>}
+                        {camera.latency_ms && <span className="bg-black/50 px-1.5 py-0.5 rounded">{camera.latency_ms} ms</span>}
+                      </div>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* ── Config Panels ── */}
+          <div className="space-y-4">
+
+            {/* ── ADMIN SECTION: Edit Camera Info ── */}
+            {isAdmin() && (
+              <div className="glass-card p-4">
+                <div className="flex items-center justify-between mb-3">
+                  <div className="section-header mb-0">
+                    <Settings className="w-3.5 h-3.5 text-sky-400" />
+                    Konfigurasi Kamera
+                    <span className="badge-warning text-[9px] ml-1">Admin</span>
+                  </div>
+                  {!editMode ? (
+                    <button id="edit-camera-btn" onClick={() => setEditMode(true)} className="btn-ghost text-xs">
+                      Edit
+                    </button>
+                  ) : (
+                    <button onClick={() => setEditMode(false)} className="btn-ghost text-xs text-rose-400">
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="space-y-3">
+                  {[
+                    { key: 'id', label: 'Camera ID', placeholder: 'CAM-001' },
+                    { key: 'name', label: 'Nama Kamera', placeholder: 'Boiler Unit 1' },
+                    { key: 'location', label: 'Area Lokasi', placeholder: 'Boiler' },
+                    { key: 'rtsp', label: 'RTSP URL', placeholder: 'rtsp://...' },
+                  ].map(({ key, label, placeholder }) => (
+                    <div key={key}>
+                      <label className="text-[10px] text-slate-500 font-medium block mb-1">{label}</label>
+                      {editMode ? (
+                        <input
+                          id={`edit-${key}`}
+                          className="input-dark"
+                          value={editFields[key] ?? ''}
+                          onChange={e => setEditFields(f => ({ ...f, [key]: e.target.value }))}
+                          placeholder={placeholder}
+                        />
+                      ) : (
+                        <p className={`text-xs px-3 py-2 rounded-lg bg-slate-800/50 border border-slate-800
+                                        ${key === 'rtsp' ? 'font-mono text-sky-400 break-all' : 'text-slate-300'}`}>
+                          {camera[key] ?? '—'}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+
+                  {editMode && (
+                    <button
+                      id="save-camera-btn"
+                      onClick={handleSaveAdmin}
+                      disabled={saving}
+                      className="btn-primary w-full flex items-center justify-center gap-2"
+                    >
+                      {saving ? (
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Save className="w-3.5 h-3.5" />
+                      )}
+                      {saving ? 'Menyimpan...' : 'Simpan Perubahan'}
+                    </button>
+                  )}
+
+                  {/* ── Danger Zone: Delete Camera ── */}
+                  <div className={`border rounded-lg p-3 mt-2 transition-colors duration-300
+                                   ${confirmDelete
+                                     ? 'border-rose-500/50 bg-rose-500/8'
+                                     : 'dark:border-slate-800 border-slate-200 bg-transparent'}`}>
+                    <div className="flex items-center justify-between mb-2">
+                      <div className="flex items-center gap-1.5">
+                        <Trash2 className={`w-3.5 h-3.5 ${confirmDelete ? 'text-rose-400' : 'text-slate-600'}`} />
+                        <span className="text-[10px] font-semibold uppercase tracking-wider
+                                         dark:text-slate-500 text-slate-500">
+                          Hapus Kamera
+                        </span>
+                      </div>
+                      {confirmDelete && (
+                        <button
+                          onClick={() => setConfirmDelete(false)}
+                          className="text-[10px] dark:text-slate-500 text-slate-500 hover:text-slate-300
+                                     underline transition-colors"
+                        >
+                          Batal
+                        </button>
+                      )}
+                    </div>
+
+                    {confirmDelete && (
+                      <div className="flex items-start gap-2 mb-3">
+                        <AlertTriangle className="w-3.5 h-3.5 text-amber-400 flex-shrink-0 mt-0.5" />
+                        <p className="text-[10px] text-amber-400 leading-relaxed">
+                          Kamera <strong>{camera.name}</strong> akan dihapus permanen
+                          beserta semua data konfigurasinya. Klik tombol di bawah untuk konfirmasi.
+                        </p>
+                      </div>
+                    )}
+
+                    <button
+                      id="delete-camera-btn"
+                      onClick={handleDelete}
+                      disabled={deleting}
+                      className={`w-full flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-semibold transition-all duration-200 active:scale-95 ${confirmDelete ? 'bg-rose-600 hover:bg-rose-500 text-white' : 'dark:bg-slate-800/50 bg-slate-100 dark:text-slate-500 text-slate-500 dark:hover:bg-rose-900/30 hover:bg-rose-50 dark:hover:text-rose-400 hover:text-rose-600 border dark:border-slate-700 border-slate-200'}`}
+                    >
+                      {deleting ? (
+                        <><RefreshCw className="w-3.5 h-3.5 animate-spin" />Menghapus...</>
+                      ) : confirmDelete ? (
+                        <><Trash2 className="w-3.5 h-3.5" />Konfirmasi Hapus Kamera</>
+                      ) : (
+                        <><Trash2 className="w-3.5 h-3.5" />Hapus Kamera Ini</>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* ── MANAGER SECTION: APD Rules ── */}
+            {isManager() && (
+              <div className="glass-card p-4">
+                <div className="section-header mb-3">
+                  <Shield className="w-3.5 h-3.5 text-amber-400" />
+                  Aturan APD Wajib
+                  <span className="badge-warning text-[9px] ml-1">Manager</span>
+                </div>
+                <p className="text-[10px] text-slate-500 mb-3">
+                  Pilih kelas APD yang <strong className="text-slate-400">wajib dikenakan</strong> di area ini.
+                  Pelanggaran hanya akan dicatat untuk kelas yang diaktifkan.
+                </p>
+
+                <div className="space-y-1.5 mb-4">
+                  {MASTER_CLASSES.map((cls) => {
+                    const isActive = activeRules.has(cls);
+                    return (
+                      <button
+                        key={cls}
+                        id={`rule-toggle-${cls.replace(' ', '-')}`}
+                        onClick={() => toggleRule(cls)}
+                        className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg border
+                                     text-left transition-all duration-150
+                                     ${isActive
+                                       ? 'bg-emerald-500/8 border-emerald-500/30 text-emerald-400'
+                                       : 'bg-slate-800/30 border-slate-800 text-slate-600 hover:border-slate-700'}`}
+                      >
+                        <div className={`w-4 h-4 rounded border flex items-center justify-center flex-shrink-0
+                                          transition-all duration-150
+                                          ${isActive ? 'bg-emerald-500 border-emerald-500' : 'border-slate-600'}`}>
+                          {isActive && <Check className="w-2.5 h-2.5 text-white" strokeWidth={3} />}
+                        </div>
+                        <span className="text-xs font-medium">{CLASS_LABELS_ID[cls] ?? cls}</span>
+                        <span className="text-[9px] text-slate-600 ml-auto font-mono">{cls}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <button
+                  id="save-rules-btn"
+                  onClick={handleSaveRules}
+                  disabled={rulesSaving || rulesSaved}
+                  className={`w-full flex items-center justify-center gap-2 py-2 rounded-lg
+                               font-semibold text-sm transition-all duration-200
+                               ${rulesSaved
+                                 ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-400'
+                                 : 'btn-primary'}`}
+                >
+                  {rulesSaving ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  ) : rulesSaved ? (
+                    <Check className="w-3.5 h-3.5" />
+                  ) : (
+                    <Save className="w-3.5 h-3.5" />
+                  )}
+                  {rulesSaving ? 'Menyimpan...' : rulesSaved ? 'Tersimpan!' : 'Simpan Aturan APD'}
+                </button>
+              </div>
+            )}
+
+            {/* Operator info box */}
+            {!isAdmin() && !isManager() && (
+              <div className="glass-card p-4 text-center">
+                <Shield className="w-8 h-8 text-slate-700 mx-auto mb-2" />
+                <p className="text-xs text-slate-500">
+                  Konfigurasi kamera hanya tersedia untuk Admin dan Manager.
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+}

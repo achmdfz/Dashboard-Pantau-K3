@@ -1,0 +1,18 @@
+[Unit]
+Description=PANTAU APD FastAPI Server
+After=network.target docker.service
+Requires=docker.service
+
+[Service]
+Type=simple
+User=pln
+WorkingDirectory=/opt/pantau-apd/server
+EnvironmentFile=/opt/pantau-apd/server/.env
+ExecStartPre=/usr/bin/docker-compose -f /opt/pantau-apd/server/docker-compose.yml pull
+ExecStart=/usr/bin/docker-compose -f /opt/pantau-apd/server/docker-compose.yml up
+ExecStop=/usr/bin/docker-compose -f /opt/pantau-apd/server/docker-compose.yml down
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

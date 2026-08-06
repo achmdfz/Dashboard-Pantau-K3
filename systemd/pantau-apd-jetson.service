@@ -1,0 +1,22 @@
+[Unit]
+Description=PANTAU APD Jetson Inference Pipeline
+After=network.target
+
+[Service]
+Type=simple
+User=pln
+WorkingDirectory=/opt/pantau-apd/inference
+# Jetson environment variables
+Environment=SERVER_URL=http://192.168.2.115:8000
+EnvironmentFile=/opt/pantau-apd/inference/.env
+ExecStartPre=/bin/bash -c "jetson_clocks"
+ExecStart=/usr/bin/python3 /opt/pantau-apd/inference/main.py
+Restart=on-failure
+RestartSec=15
+# Log to journald
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=pantau-jetson
+
+[Install]
+WantedBy=multi-user.target

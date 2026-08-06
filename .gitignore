@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+env/
+
+# Secrets — NEVER commit these
+.env
+*.key
+*.pem
+
+# TensorRT engine (device-specific, large binary)
+*.engine
+*.plan
+*.trt
+calibration.cache
+
+# Snapshots (runtime data)
+snapshots/
+
+# Node / Frontend
+node_modules/
+dist/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# Logs
+*.log
+logs/
+
+# DB
+*.sqlite3
+*.db
