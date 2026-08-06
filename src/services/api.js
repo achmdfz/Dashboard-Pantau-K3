@@ -177,6 +177,21 @@ export async function updateCameraRules(id, rules) {
   return data ?? { camera_id: id, required_classes: rules };
 }
 
+/**
+ * @param {string} id
+ * @param {{ roiPolygon: [number, number][], roiActive: boolean, frameWidth: number, frameHeight: number }} roi
+ */
+export async function updateCameraRoi(id, { roiPolygon, roiActive, frameWidth, frameHeight }) {
+  const body = {
+    roi_polygon: roiPolygon,
+    roi_active: roiActive,
+    frame_width: frameWidth,
+    frame_height: frameHeight,
+  };
+  const data = await apiFetch(`/cameras/${id}/roi`, { method: 'PUT', body: JSON.stringify(body) });
+  return data ?? { camera_id: id, ...body };
+}
+
 export async function addCamera(payload) {
   const data = await apiFetch('/cameras', { method: 'POST', body: JSON.stringify(payload) });
   if (data) return data;

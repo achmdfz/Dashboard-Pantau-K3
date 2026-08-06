@@ -1,12 +1,14 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
-  ArrowLeft, Wifi, WifiOff, Settings, Save, X, Check, RefreshCw, Shield, Trash2, AlertTriangle,
+  ArrowLeft, Wifi, WifiOff, Settings, Save, X, Check, Plus, RefreshCw, Shield, Trash2, AlertTriangle,
 } from 'lucide-react';
 import TopHeader from '../components/layout/TopHeader';
+import RoiEditor from '../components/dashboard/RoiEditor';
+import ViolationFeed from '../components/dashboard/ViolationFeed';
 import { useAuth, ROLES } from '../context/AuthContext';
 import { getCameraById, updateCamera, updateCameraRules, deleteCamera } from '../services/api';
-import { MASTER_CLASSES, CLASS_LABELS_ID, VIOLATION_CLASSES } from '../constants/masterClasses';
+import { EQUIPMENT_LABELS_ID, VIOLATION_CLASSES } from '../constants/masterClasses';
 
 export default function CameraDetailPage() {
   const { id } = useParams();
@@ -28,6 +30,15 @@ export default function CameraDetailPage() {
   const [activeRules, setActiveRules] = useState(new Set());
   const [rulesSaving, setRulesSaving] = useState(false);
   const [rulesSaved, setRulesSaved] = useState(false);
+  const [showAddRule, setShowAddRule] = useState(false);
+  const addRuleRef = useRef(null);
+
+  useEffect(() => {
+    if (!showAddRule) return;
+    const onOutsideClick = (e) => { if (addRuleRef.current && !addRuleRef.current.contains(e.target)) setShowAddRule(false); };
+    document.addEventListener('mousedown', onOutsideClick);
+    return () => document.removeEventListener('mousedown', onOutsideClick);
+  }, [showAddRule]);
 
   useEffect(() => {
     let mounted = true;
@@ -311,34 +322,63 @@ export default function CameraDetailPage() {
                   <span className="badge-warning text-[9px] ml-1">Manager</span>
                 </div>
                 <p className="text-[10px] text-slate-500 mb-3">
-                  Pilih kelas APD yang <strong className="text-slate-400">wajib dikenakan</strong> di area ini.
-                  Pelanggaran hanya akan dicatat untuk kelas yang diaktifkan.
+                  APD yang <strong className="text-slate-400">wajib dikenakan</strong> di area ini.
+                  Pelanggaran hanya dicatat untuk APD yang dipilih.
                 </p>
 
-                <div className="space-y-1.5 mb-4">
-                  {MASTER_CLASSES.map((cls) => {
-                    const isActive = activeRules.has(cls);
-                    return (
+                <div className="flex flex-wrap items-center gap-1.5 mb-4">
+                  {activeRules.size === 0 && (
+                    <span className="text-[10px] text-slate-600 italic">Belum ada APD wajib dipilih.</span>
+                  )}
+                  {VIOLATION_CLASSES.filter((cls) => activeRules.has(cls)).map((cls) => (
+                    <span
+                      key={cls}
+                      id={`rule-chip-${cls.replace(' ', '-')}`}
+                      className="flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-full text-xs font-medium
+                                 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400"
+                    >
+                      {EQUIPMENT_LABELS_ID[cls] ?? cls}
                       <button
-                        key={cls}
-                        id={`rule-toggle-${cls.replace(' ', '-')}`}
                         onClick={() => toggleRule(cls)}
-                        className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg border
-                                     text-left transition-all duration-150
-                                     ${isActive
-                                       ? 'bg-emerald-500/8 border-emerald-500/30 text-emerald-400'
-                                       : 'bg-slate-800/30 border-slate-800 text-slate-600 hover:border-slate-700'}`}
+                        className="w-3.5 h-3.5 rounded-full flex items-center justify-center
+                                   hover:bg-emerald-500/20 transition-colors"
+                        aria-label={`Hapus ${EQUIPMENT_LABELS_ID[cls]}`}
                       >
-                        <div className={`w-4 h-4 rounded border flex items-center justify-center flex-shrink-0
-                                          transition-all duration-150
-                                          ${isActive ? 'bg-emerald-500 border-emerald-500' : 'border-slate-600'}`}>
-                          {isActive && <Check className="w-2.5 h-2.5 text-white" strokeWidth={3} />}
-                        </div>
-                        <span className="text-xs font-medium">{CLASS_LABELS_ID[cls] ?? cls}</span>
-                        <span className="text-[9px] text-slate-600 ml-auto font-mono">{cls}</span>
+                        <X className="w-2.5 h-2.5" />
                       </button>
-                    );
-                  })}
+                    </span>
+                  ))}
+
+                  {/* Add control — only shows classes not yet selected */}
+                  {activeRules.size < VIOLATION_CLASSES.length && (
+                    <div className="relative" ref={addRuleRef}>
+                      <button
+                        id="add-rule-btn"
+                        onClick={() => setShowAddRule((o) => !o)}
+                        className="flex items-center gap-1 pl-2 pr-2.5 py-1 rounded-full text-xs font-medium
+                                   border border-dashed dark:border-slate-700 border-slate-300
+                                   dark:text-slate-500 text-slate-500 hover:border-sky-500/50 hover:text-sky-400
+                                   transition-colors"
+                      >
+                        <Plus className="w-3 h-3" /> Tambah
+                      </button>
+                      {showAddRule && (
+                        <div className="absolute left-0 mt-1.5 z-10 glass-card p-1.5 space-y-0.5 shadow-xl animate-fade-in w-36">
+                          {VIOLATION_CLASSES.filter((cls) => !activeRules.has(cls)).map((cls) => (
+                            <button
+                              key={cls}
+                              id={`rule-add-${cls.replace(' ', '-')}`}
+                              onClick={() => { toggleRule(cls); setShowAddRule(false); }}
+                              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-xs text-left
+                                         hover:bg-slate-700/30 dark:text-slate-300 text-slate-700 transition-colors"
+                            >
+                              {EQUIPMENT_LABELS_ID[cls] ?? cls}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <button
@@ -363,6 +403,9 @@ export default function CameraDetailPage() {
               </div>
             )}
 
+            {/* ── MANAGER SECTION: ROI Editor ── */}
+            {isManager() && <RoiEditor camera={camera} onSaved={(roi) => setCamera(c => ({ ...c, ...roi }))} />}
+
             {/* Operator info box */}
             {!isAdmin() && !isManager() && (
               <div className="glass-card p-4 text-center">
@@ -372,6 +415,17 @@ export default function CameraDetailPage() {
                 </p>
               </div>
             )}
+          </div>
+        </div>
+
+        {/* ── Violation Feed for this camera ── */}
+        <div className="flex flex-col" style={{ height: '380px' }}>
+          <div className="section-header">
+            <span className="w-1.5 h-1.5 rounded-full bg-rose-400 flex-shrink-0" />
+            Feed Pelanggaran Kamera Ini
+          </div>
+          <div className="flex-1 min-h-0">
+            <ViolationFeed cameraId={camera.id} />
           </div>
         </div>
       </main>

@@ -40,6 +40,20 @@ class CameraRulesUpdate(BaseModel):
     required_classes: list[str]
 
 
+class CameraRoiUpdate(BaseModel):
+    roi_polygon: list[list[float]]  # [[x1,y1],[x2,y2],...] — >=3 points, native pixel coords
+    roi_active: bool
+    frame_width: int
+    frame_height: int
+
+    @field_validator("roi_polygon")
+    @classmethod
+    def _min_three_points(cls, v: list[list[float]]) -> list[list[float]]:
+        if len(v) < 3:
+            raise ValueError("roi_polygon needs at least 3 points to form an area.")
+        return v
+
+
 class CameraOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -51,6 +65,11 @@ class CameraOut(BaseModel):
     fps: int
     latency_ms: Optional[int]
     required_classes: list[str]
+    roi_polygon: Optional[list[list[float]]] = None
+    roi_active: bool = False
+    roi_frame_width: Optional[int] = None
+    roi_frame_height: Optional[int] = None
+    reference_snapshot: Optional[str] = None
 
 
 # ─────────────────────────────────────────────────────────────────────────────

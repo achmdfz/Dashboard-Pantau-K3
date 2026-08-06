@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
 import { AlertTriangle, Clock } from 'lucide-react';
-import { getRecentViolations } from '../../services/api';
+import { getRecentViolations, getViolations } from '../../services/api';
 import { CLASS_LABELS_ID } from '../../constants/masterClasses';
+import ViolationDetailModal from './ViolationDetailModal';
 
 function timeAgo(isoString) {
   const diff = Math.floor((Date.now() - new Date(isoString)) / 1000);
@@ -11,10 +12,14 @@ function timeAgo(isoString) {
   return new Date(isoString).toLocaleDateString('id-ID', { day: '2-digit', month: 'short' });
 }
 
-function ViolationEntry({ violation, isNew }) {
+function ViolationEntry({ violation, isNew, onClick }) {
   return (
-    <div className={`flex gap-2.5 p-2.5 rounded-lg border border-rose-500/20
-                     bg-rose-500/5 ${isNew ? 'animate-ticker' : ''}`}>
+    <button
+      onClick={onClick}
+      className={`w-full flex gap-2.5 p-2.5 rounded-lg border border-rose-500/20 text-left
+                     bg-rose-500/5 hover:bg-rose-500/10 hover:border-rose-500/40
+                     transition-colors duration-150 ${isNew ? 'animate-ticker' : ''}`}
+    >
       {/* Icon */}
       <div className="flex-shrink-0 w-7 h-7 rounded-lg bg-rose-500/15 border border-rose-500/30
                       flex items-center justify-center mt-0.5">
@@ -46,21 +51,27 @@ function ViolationEntry({ violation, isNew }) {
           ))}
         </div>
       </div>
-    </div>
+    </button>
   );
 }
 
-export default function ViolationFeed() {
+/** @param {{ cameraId?: string }} props — pass cameraId to scope the feed to one camera (Camera Detail page) */
+export default function ViolationFeed({ cameraId } = {}) {
   const [violations, setViolations] = useState([]);
   const [newIds, setNewIds] = useState(new Set());
+  const [selected, setSelected] = useState(null);
   const prevIdsRef = useRef(new Set());
   const containerRef = useRef(null);
 
   useEffect(() => {
     let mounted = true;
+    prevIdsRef.current = new Set();
+    setViolations([]);
 
     const poll = async () => {
-      const data = await getRecentViolations(15);
+      const data = cameraId
+        ? (await getViolations({ camera_id: cameraId, limit: 15 }))?.items
+        : await getRecentViolations(15);
       if (!mounted || !data) return;
 
       const incoming = Array.isArray(data) ? data : data.items ?? [];
@@ -79,7 +90,7 @@ export default function ViolationFeed() {
     poll();
     const interval = setInterval(poll, 15000);
     return () => { mounted = false; clearInterval(interval); };
-  }, []);
+  }, [cameraId]);
 
   const totalToday = violations.length;
 
@@ -122,10 +133,19 @@ export default function ViolationFeed() {
           </div>
         ) : (
           violations.map((v) => (
-            <ViolationEntry key={v.id} violation={v} isNew={newIds.has(v.id)} />
+            <ViolationEntry
+              key={v.id}
+              violation={v}
+              isNew={newIds.has(v.id)}
+              onClick={() => setSelected(v)}
+            />
           ))
         )}
       </div>
+
+      {selected && (
+        <ViolationDetailModal violation={selected} onClose={() => setSelected(null)} />
+      )}
     </div>
   );
 }

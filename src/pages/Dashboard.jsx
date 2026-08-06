@@ -23,7 +23,11 @@ export default function Dashboard() {
 
         {/* ════ ROW 1: Live Operational Stage ════ */}
         <section id="row-live-stage" aria-label="Live Operational Stage">
-          <div className="flex flex-col xl:flex-row gap-3">
+          {/* items-start: without it, flex's default stretch forces the camera
+              wall's wrapper to match the feed's fixed height, leaving blank
+              space below the grid whenever the wall's own rows are shorter
+              (e.g. wide viewports where all cameras fit in one row). */}
+          <div className="flex flex-col xl:flex-row xl:items-start gap-3">
 
             {/* Camera Wall */}
             <div className="flex-1 min-w-0">

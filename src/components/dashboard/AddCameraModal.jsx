@@ -89,7 +89,7 @@ export default function AddCameraModal({ onClose, onAdded }) {
           <div>
             <label className="text-[10px] font-semibold uppercase tracking-wider dark:text-slate-500 text-slate-500 block mb-1.5">
               Camera ID
-              <span className="ml-1 normal-case font-normal dark:text-slate-600 text-slate-400">(opsional — akan di-generate otomatis)</span>
+              <span className="ml-1 normal-case font-normal dark:text-slate-400 text-slate-500">(opsional — akan di-generate otomatis)</span>
             </label>
             <input
               id="new-cam-id"
@@ -138,7 +138,7 @@ export default function AddCameraModal({ onClose, onAdded }) {
             <label className="text-[10px] font-semibold uppercase tracking-wider dark:text-slate-500 text-slate-500 block mb-1.5">
               <Wifi className="w-3 h-3 inline mr-1 text-sky-400" />
               RTSP / Stream URL
-              <span className="ml-1 normal-case font-normal dark:text-slate-600 text-slate-400">(opsional)</span>
+              <span className="ml-1 normal-case font-normal dark:text-slate-400 text-slate-500">(opsional)</span>
             </label>
             <input
               id="new-cam-rtsp"

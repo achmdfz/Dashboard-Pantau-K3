@@ -23,7 +23,7 @@ export const COMPLIANT_CLASSES = ["helmet", "glasses", "boots", "gloves", "wearp
 /** Classes that represent APD violations (items missing) */
 export const VIOLATION_CLASSES = ["no helmet", "no glasses", "no boots", "no gloves", "no wearpack"];
 
-/** Human-readable labels in Bahasa Indonesia */
+/** Human-readable labels in Bahasa Indonesia — used for violation feeds/reports ("Tanpa Helm") */
 export const CLASS_LABELS_ID = {
   "person": "Orang",
   "helmet": "Helm",
@@ -36,6 +36,20 @@ export const CLASS_LABELS_ID = {
   "no boots": "Tanpa Sepatu",
   "no gloves": "Tanpa Sarung Tangan",
   "no wearpack": "Tanpa Wearpack",
+};
+
+/**
+ * Plain equipment names for the same violation classes — used in the APD
+ * rules editor, where "Helm" (toggling the equipment on) reads more
+ * naturally than "Tanpa Helm" ("without helmet"). Same keys as
+ * VIOLATION_CLASSES, just a different label for a different context.
+ */
+export const EQUIPMENT_LABELS_ID = {
+  "no helmet": "Helm",
+  "no glasses": "Kacamata",
+  "no boots": "Sepatu",
+  "no gloves": "Sarung Tangan",
+  "no wearpack": "Wearpack",
 };
 
 /** Camera area locations */

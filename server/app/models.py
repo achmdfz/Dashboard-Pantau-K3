@@ -35,6 +35,19 @@ class Camera(Base):
         default=lambda: ["no helmet", "no glasses", "no boots", "no gloves", "no wearpack"],
     )
 
+    # ROI (region of interest) polygon — list of [x, y] pixel coords in the
+    # camera's native resolution (frame_width x frame_height), drawn on the
+    # FE against a reference snapshot. Null = not configured yet.
+    roi_polygon: Mapped[Optional[Any]] = mapped_column(JSONB, nullable=True)
+    roi_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    roi_frame_width: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    roi_frame_height: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+
+    # Auto-captured on camera creation (best-effort grab from `rtsp`) so the
+    # ROI editor has something to calibrate against before any violation has
+    # ever fired. Same '/snapshots/...' path shape as Violation.snapshot_path.
+    reference_snapshot: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
