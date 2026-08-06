@@ -92,6 +92,44 @@ class ViolationBatchIngest(BaseModel):
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# Edge payload schema (per-event contract from Jetson inference)
+# Field names and types match the Pydantic model defined on the Jetson side:
+#   camera_id: str
+#   timestamp: datetime
+#   track_id: int          — ByteTrack / DeepSORT person ID
+#   violations: List[str]  — YOLO English labels, e.g. ["no helmet"]
+#   confidence_scores: Dict[str, float]  — per-class confidence
+#   roi_active: bool       — true if the person is inside the configured ROI
+#   image_filename: str    — filename of the snapshot uploaded via PUT /snapshots/upload
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+class EdgePayloadSchema(BaseModel):
+    """Per-event payload sent by the Jetson edge device.
+
+    One HTTP request == one tracked person one violation frame.
+    The server translates this into the legacy Violation row shape
+    (missing_apd, confidence, snapshot_path) so the FE contract stays stable.
+    """
+
+    camera_id: str
+    timestamp: datetime.datetime
+    track_id: int
+    violations: list[str]
+    confidence_scores: dict[str, float]
+    roi_active: bool
+    image_filename: str
+
+
+class EdgePayloadBatch(BaseModel):
+    """Optional wrapper if the Jetson ever wants to batch multiple events
+    in a single HTTP request. Currently the emitter posts single events.
+    """
+
+    events: list[EdgePayloadSchema]
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # Analytics schemas
 # ─────────────────────────────────────────────────────────────────────────────
 

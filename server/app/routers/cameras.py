@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import legacy_client
 from app.auth import audit, get_current_user, require_admin, require_manager
 from app.db import get_db
 from app.models import Camera, User
@@ -33,6 +34,11 @@ def _to_out(cam: Camera) -> CameraOut:
     )
 
 
+async def _list_cameras_from_local_db(db: AsyncSession) -> list[CameraOut]:
+    result = await db.execute(select(Camera).order_by(Camera.id))
+    return [_to_out(c) for c in result.scalars().all()]
+
+
 # ── GET /cameras ──────────────────────────────────────────────────────────────
 
 @router.get("", response_model=list[CameraOut])
@@ -40,8 +46,15 @@ async def list_cameras(
     db: AsyncSession = Depends(get_db),
     _: User = Depends(get_current_user),
 ):
-    result = await db.execute(select(Camera).order_by(Camera.id))
-    return [_to_out(c) for c in result.scalars().all()]
+    try:
+        cams = await legacy_client.fetch_cameras()
+        status_map = await legacy_client.fetch_camera_status_map()
+        return [
+            CameraOut(status=status_map.get(c["id"], "online"), **c)
+            for c in cams
+        ]
+    except legacy_client.LegacyUnavailable:
+        return await _list_cameras_from_local_db(db)
 
 
 # ── GET /cameras/:id ──────────────────────────────────────────────────────────
@@ -52,6 +65,16 @@ async def get_camera(
     db: AsyncSession = Depends(get_db),
     _: User = Depends(get_current_user),
 ):
+    try:
+        cams = await legacy_client.fetch_cameras()
+        match = next((c for c in cams if c["id"] == camera_id), None)
+        if match is not None:
+            status_map = await legacy_client.fetch_camera_status_map()
+            return CameraOut(status=status_map.get(camera_id, "online"), **match)
+        # Not in the legacy system — might be a locally-added camera, fall through.
+    except legacy_client.LegacyUnavailable:
+        pass
+
     cam = await db.get(Camera, camera_id)
     if cam is None:
         raise HTTPException(status_code=404, detail="Kamera tidak ditemukan.")

@@ -3,15 +3,25 @@ PANTAU APD — FastAPI Main Application
 PT PLN Indonesia Power UBP Semarang
 """
 
+import os
 import time
 from contextlib import asynccontextmanager
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+# Load .env from the server/ directory into the OS env at startup so the
+# `uvicorn main:app --host 0.0.0.0 --port 8000` boot command works without
+# requiring ops to export env vars by hand. Production deployments should
+# still inject env vars through the process manager / container spec.
+load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
 from fastapi import FastAPI, Depends, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.db import init_db
-from app.routers import cameras, violations, analytics, health, auth, snapshots, compat
+from app.routers import cameras, violations, analytics, health, auth, snapshots
 
 # ── App Start Time (for uptime calculation) ──────────────────────────────────
 _START_TIME = time.time()
@@ -19,8 +29,17 @@ _START_TIME = time.time()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Startup: initialise DB tables (Alembic handles migrations in production)."""
-    await init_db()
+    """Startup: initialise DB tables (Alembic handles migrations in production).
+
+    If the DB is unreachable (e.g. local smoke test without Postgres running),
+    we log and continue — /health will report demo_mode so the operator knows.
+    """
+    import logging
+    logging.basicConfig(level=logging.INFO)
+    try:
+        await init_db()
+    except Exception as exc:
+        logging.warning(f"[lifespan] init_db() failed: {exc} — starting in demo mode")
     yield
     # Shutdown: nothing to clean up
 
@@ -55,5 +74,3 @@ app.include_router(cameras.router)
 app.include_router(violations.router)
 app.include_router(analytics.router)
 app.include_router(snapshots.router)
-# Compatibility layer for YOLO APD V6.0 inference engine and Streamlit dashboard
-app.include_router(compat.router)

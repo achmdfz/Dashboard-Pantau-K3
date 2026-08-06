@@ -17,7 +17,7 @@ from app.db import get_db
 from app.models import AuditLog, User
 
 # ── Config ────────────────────────────────────────────────────────────────────
-SECRET_KEY: str = os.environ["JWT_SECRET_KEY"]
+SECRET_KEY: str = os.environ.get("JWT_SECRET_KEY", "dev-secret-do-not-use-in-prod")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_SECONDS = 28800  # 8 hours
 

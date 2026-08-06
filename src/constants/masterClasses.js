@@ -39,4 +39,10 @@ export const CLASS_LABELS_ID = {
 };
 
 /** Camera area locations */
-export const CAMERA_LOCATIONS = ["Semua", "Boiler", "Turbin", "Switchyard", "Coal Handling", "Control Room"];
+export const CAMERA_LOCATIONS = [
+  "Semua", "Boiler", "Turbin", "Switchyard", "Coal Handling", "Control Room",
+  // Extra locations from the live legacy camera inventory — not in the
+  // original 5, kept as their own categories rather than force-mapped
+  // (HANDOFF_TO_ANTIGRAVITY.md §4.4 explicitly allows adding locations).
+  "Gudang", "Workshop", "Gerbang Masuk", "Gerbang Keluar",
+];

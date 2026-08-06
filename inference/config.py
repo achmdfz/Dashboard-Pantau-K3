@@ -7,8 +7,15 @@ import os
 from pathlib import Path
 
 # ── Server connection ─────────────────────────────────────────────────────────
-SERVER_URL: str = os.environ.get("SERVER_URL", "http://192.168.2.115:8000")
+# Jetson edge device IP (sent by friend 2026-08-06)
+SERVER_URL: str = os.environ.get("SERVER_URL", "http://192.168.2.161:8000")
 JETSON_SERVICE_KEY: str = os.environ.get("JETSON_SERVICE_KEY", "change-me")
+
+# Which ingest contract the Jetson POSTs. The friend's EdgePayloadSchema
+# (per-event, with track_id / confidence_scores / roi_active) is the newer
+# shape and is the default. Set to "legacy" to fall back to the old
+# /violations/ingest batched contract.
+INGEST_MODE: str = os.environ.get("INGEST_MODE", "edge")
 
 # ── Model ─────────────────────────────────────────────────────────────────────
 MODEL_PATH: Path = Path(os.environ.get("MODEL_PATH", "/opt/pantau-apd/models/yolov8n_apd.engine"))

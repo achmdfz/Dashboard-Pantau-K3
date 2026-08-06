@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import legacy_client
 from app.db import get_db
 from app.models import Camera
 from app.schemas import HealthOut
@@ -28,20 +29,27 @@ def record_jetson_latency(latency_ms: int) -> None:
 @router.get("/health", response_model=HealthOut)
 async def health(request: Request, db: AsyncSession = Depends(get_db)):
     try:
-        result = await db.execute(
-            select(
-                func.count(Camera.id).label("total"),
-                func.count(Camera.id).filter(Camera.status != "offline").label("online"),
-            )
-        )
-        row = result.one()
-        cameras_total: int = row.total or 0
-        cameras_online: int = row.online or 0
+        cams = await legacy_client.fetch_cameras()
+        status_map = await legacy_client.fetch_camera_status_map()
+        cameras_total = len(cams)
+        cameras_online = sum(1 for c in cams if status_map.get(c["id"], "online") != "offline")
         system_status = "healthy"
-    except Exception:
-        cameras_total = 0
-        cameras_online = 0
-        system_status = "error"
+    except legacy_client.LegacyUnavailable:
+        try:
+            result = await db.execute(
+                select(
+                    func.count(Camera.id).label("total"),
+                    func.count(Camera.id).filter(Camera.status != "offline").label("online"),
+                )
+            )
+            row = result.one()
+            cameras_total: int = row.total or 0
+            cameras_online: int = row.online or 0
+            system_status = "healthy"
+        except Exception:
+            cameras_total = 0
+            cameras_online = 0
+            system_status = "error"
 
     uptime = int(time.time() - getattr(request.app.state, "start_time", time.time()))
 

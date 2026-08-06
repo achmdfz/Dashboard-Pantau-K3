@@ -14,11 +14,13 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import legacy_client
 from app.auth import get_current_user
 from app.db import get_db
 from app.models import Camera, User, Violation
 from app.routers.health import record_jetson_latency
 from app.schemas import (
+    EdgePayloadSchema,
     ViolationBatchIngest,
     ViolationListOut,
     ViolationOut,
@@ -57,6 +59,34 @@ async def list_violations(
     db: AsyncSession = Depends(get_db),
     _: User = Depends(get_current_user),
 ):
+    try:
+        rows = await legacy_client.fetch_violations(limit=500)
+        if camera_id:
+            rows = [r for r in rows if r["camera_id"] == camera_id]
+        if location and location not in ("Semua", ""):
+            rows = [r for r in rows if r["location"] == location]
+        if class_name:
+            rows = [r for r in rows if class_name in r["missing_apd"]]
+        if date_from:
+            df = datetime.fromisoformat(date_from)
+            if df.tzinfo is None:
+                df = df.replace(tzinfo=timezone.utc)
+            rows = [r for r in rows if r["timestamp"] >= df]
+        if date_to:
+            dt_ = datetime.fromisoformat(date_to)
+            if dt_.tzinfo is None:
+                dt_ = dt_.replace(tzinfo=timezone.utc)
+            rows = [r for r in rows if r["timestamp"] <= dt_]
+        rows.sort(key=lambda r: r["timestamp"], reverse=True)
+        total = len(rows)
+        page = rows[offset:offset + limit]
+        return ViolationListOut(
+            items=[ViolationOut(**r) for r in page],
+            total=total,
+        )
+    except legacy_client.LegacyUnavailable:
+        pass
+
     # Build base query with camera join for name + location
     stmt = (
         select(Violation, Camera)
@@ -98,6 +128,13 @@ async def recent_violations(
     db: AsyncSession = Depends(get_db),
     _: User = Depends(get_current_user),
 ):
+    try:
+        rows = await legacy_client.fetch_violations(limit=limit)
+        rows.sort(key=lambda r: r["timestamp"], reverse=True)
+        return [ViolationOut(**r) for r in rows[:limit]]
+    except legacy_client.LegacyUnavailable:
+        pass
+
     stmt = (
         select(Violation, Camera)
         .join(Camera, Violation.camera_id == Camera.id)
@@ -150,3 +187,56 @@ async def ingest_violations(
 
     await db.commit()
     return {"created": created}
+
+
+# ── POST /violations/edge-ingest ──────────────────────────────────────────────
+# New per-event contract posted by the Jetson (EdgePayloadSchema).
+# Authenticated with the same static service key as the legacy endpoint.
+# Translates the friend-style payload into a Violation row that matches the
+# legacy FE contract, so the React frontend needs no changes.
+
+@router.post("/edge-ingest", status_code=status.HTTP_201_CREATED)
+async def ingest_edge_payload(
+    payload: EdgePayloadSchema,
+    x_service_key: str = Header(..., alias="X-Service-Key"),
+    x_jetson_latency_ms: Optional[int] = Header(None, alias="X-Jetson-Latency-Ms"),
+    db: AsyncSession = Depends(get_db),
+):
+    if x_service_key != _JETSON_SERVICE_KEY:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid service key.")
+
+    if x_jetson_latency_ms is not None:
+        record_jetson_latency(x_jetson_latency_ms)
+
+    # Resolve camera (skip silently if unknown so a stale Jetson doesn't bring things down)
+    cam_result = await db.execute(select(Camera).where(Camera.id == payload.camera_id))
+    cam: Optional[Camera] = cam_result.scalar_one_or_none()
+    if cam is None:
+        return {"created": 0, "reason": "unknown_camera"}
+
+    # Map EdgePayloadSchema → legacy Violation row
+    #   violations        → missing_apd
+    #   confidence_scores → average, with sane fallback if dict is empty
+    #   image_filename    → snapshot_path (served via /snapshots/...)
+    if payload.confidence_scores:
+        avg_conf = sum(payload.confidence_scores.values()) / len(payload.confidence_scores)
+    else:
+        avg_conf = 0.5
+
+    snapshot_path = f"/snapshots/{payload.image_filename}" if payload.image_filename else None
+
+    v = Violation(
+        camera_id=payload.camera_id,
+        timestamp=payload.timestamp,
+        missing_apd=payload.violations,
+        confidence=avg_conf,
+        snapshot_path=snapshot_path,
+    )
+    db.add(v)
+
+    # Mark camera as 'violation' if there are active violations
+    if cam.status != "violation":
+        cam.status = "violation"
+
+    await db.commit()
+    return {"created": 1, "track_id": payload.track_id, "roi_active": payload.roi_active}

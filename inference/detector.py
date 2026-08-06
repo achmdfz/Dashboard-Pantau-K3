@@ -51,6 +51,7 @@ class Detection:
     y1: int
     x2: int
     y2: int
+    track_id: int = 0   # populated by tracker in main.py; 0 = untracked
 
     @property
     def is_violation(self) -> bool:

@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import legacy_client
 from app.auth import get_current_user
 from app.db import get_db
 from app.models import Camera, User, Violation
@@ -30,10 +31,22 @@ async def violations_by_class(
     _: User = Depends(get_current_user),
 ):
     """
-    Unnests the JSONB missing_apd array and counts by class_name.
-    Optionally filtered by camera area location.
+    Counts violations by class_name, optionally filtered by camera area location.
     Returns all 5 violation classes, even if count is 0.
     """
+    try:
+        rows = await legacy_client.fetch_violations(limit=500)
+        if location and location not in ("Semua", ""):
+            rows = [r for r in rows if r["location"] == location]
+        counts = {cls: 0 for cls in VIOLATION_CLASSES}
+        for r in rows:
+            for cls in r["missing_apd"]:
+                if cls in counts:
+                    counts[cls] += 1
+        return [ViolationByClass(class_name=cls, count=counts[cls]) for cls in VIOLATION_CLASSES]
+    except legacy_client.LegacyUnavailable:
+        pass
+
     # Build raw SQL to unnest JSONB array and count
     location_filter = ""
     params: dict = {}
@@ -71,6 +84,28 @@ async def cameras_recap(
     """
     Per-camera total violation counts, sorted descending by violations.
     """
+    try:
+        cams = await legacy_client.fetch_cameras()
+        violations = await legacy_client.fetch_violations(limit=500)
+        status_map = await legacy_client.fetch_camera_status_map(violations)
+        totals: dict[str, int] = {}
+        for v in violations:
+            totals[v["camera_id"]] = totals.get(v["camera_id"], 0) + 1
+        recap = [
+            CameraRecap(
+                camera_id=c["id"],
+                name=c["name"],
+                location=c["location"],
+                status=status_map.get(c["id"], "online"),
+                total_violations=totals.get(c["id"], 0),
+            )
+            for c in cams
+        ]
+        recap.sort(key=lambda r: r.total_violations, reverse=True)
+        return recap
+    except legacy_client.LegacyUnavailable:
+        pass
+
     # Subquery: count violations per camera
     vcount = (
         select(

@@ -28,6 +28,12 @@ from emitter import ViolationEmitter
 from pipeline import PipelineManager
 from watchdog import StreamWatchdog
 
+# ── ROI toggling ──────────────────────────────────────────────────────────────
+# If your deployment has a defined Region of Interest (line/polygon on the
+# stream), set this False outside the ROI so the Jetson can suppress
+# violation emits. Until a real ROI module is wired, default to "active".
+ROI_ACTIVE_DEFAULT: bool = True
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s — %(message)s",
@@ -107,7 +113,13 @@ def run_inference_loop(
                 flush=True,
             )
 
-            emitter.push(camera_id, frame, detections, fps)
+            emitter.push(
+                camera_id,
+                frame,
+                detections,
+                fps,
+                roi_active=ROI_ACTIVE_DEFAULT,
+            )
 
         # Throttle to INFERENCE_FPS
         elapsed = time.time() - loop_start
