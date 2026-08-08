@@ -1,95 +1,13 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, LabelList,
 } from 'recharts';
-import { BarChart2, ChevronDown, Check, MapPin } from 'lucide-react';
+import { BarChart2, MapPin } from 'lucide-react';
 import { getAnalytics } from '../../services/api';
-import { CLASS_LABELS_ID, CAMERA_LOCATIONS } from '../../constants/masterClasses';
+import { CLASS_LABELS_ID } from '../../constants/masterClasses';
 import { useTheme } from '../../context/ThemeContext';
-
-// All real locations, excluding the "Semua" (all) pseudo-entry.
-const LOCATIONS = CAMERA_LOCATIONS.filter((l) => l !== 'Semua');
-
-/**
- * Multi-select dropdown for the location filter. A button-row of 9 locations
- * doesn't scale (used to be 5) and only supports one at a time — this lets
- * you compare several areas' violation stats side by side, or none selected
- * meaning "all locations".
- */
-function LocationMultiSelect({ selected, onChange }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onOutsideClick = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
-    document.addEventListener('mousedown', onOutsideClick);
-    return () => document.removeEventListener('mousedown', onOutsideClick);
-  }, [open]);
-
-  const toggle = (loc) => {
-    const next = new Set(selected);
-    next.has(loc) ? next.delete(loc) : next.add(loc);
-    onChange(next);
-  };
-
-  const label = selected.size === 0
-    ? 'Semua Lokasi'
-    : selected.size === 1
-      ? [...selected][0]
-      : `${selected.size} Lokasi Dipilih`;
-
-  return (
-    <div className="relative" ref={ref}>
-      <button
-        id="location-multiselect-trigger"
-        onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium
-                   dark:bg-slate-800/80 bg-slate-200/80 dark:border-slate-700/50 border-slate-300/50
-                   border dark:text-slate-300 text-slate-700 hover:border-sky-500/50 transition-colors"
-      >
-        <MapPin className="w-3 h-3 text-sky-400" />
-        {label}
-        <ChevronDown className={`w-3 h-3 transition-transform ${open ? 'rotate-180' : ''}`} />
-      </button>
-
-      {open && (
-        <div className="absolute right-0 mt-1.5 w-52 z-20 glass-card p-1.5 space-y-0.5 shadow-xl animate-fade-in">
-          <button
-            onClick={() => onChange(new Set())}
-            className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-xs text-left transition-colors
-                        ${selected.size === 0 ? 'bg-sky-500/15 text-sky-400' : 'hover:bg-slate-700/30 dark:text-slate-300 text-slate-700'}`}
-          >
-            <div className={`w-3.5 h-3.5 rounded border flex items-center justify-center flex-shrink-0
-                              ${selected.size === 0 ? 'bg-sky-500 border-sky-500' : 'border-slate-600'}`}>
-              {selected.size === 0 && <Check className="w-2.5 h-2.5 text-white" strokeWidth={3} />}
-            </div>
-            Semua Lokasi
-          </button>
-          <div className="h-px dark:bg-slate-700/50 bg-slate-300/50 my-1" />
-          {LOCATIONS.map((loc) => {
-            const isChecked = selected.has(loc);
-            return (
-              <button
-                key={loc}
-                id={`location-option-${loc.toLowerCase().replace(/\s+/g, '-')}`}
-                onClick={() => toggle(loc)}
-                className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-xs text-left transition-colors
-                            ${isChecked ? 'bg-sky-500/15 text-sky-400' : 'hover:bg-slate-700/30 dark:text-slate-300 text-slate-700'}`}
-              >
-                <div className={`w-3.5 h-3.5 rounded border flex items-center justify-center flex-shrink-0
-                                  ${isChecked ? 'bg-sky-500 border-sky-500' : 'border-slate-600'}`}>
-                  {isChecked && <Check className="w-2.5 h-2.5 text-white" strokeWidth={3} />}
-                </div>
-                {loc}
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
+import MultiSelect from './MultiSelect';
+import useCameraLocations from '../../hooks/useCameraLocations';
 
 /**
  * Custom Recharts tooltip. When 2+ locations are selected, breaks the total
@@ -132,6 +50,7 @@ export default function AnalyticsChart() {
   const [data, setData] = useState([]);
   const [selectedLocations, setSelectedLocations] = useState(new Set()); // empty = all
   const [loading, setLoading] = useState(true);
+  const locationOptions = useCameraLocations();
 
   // Dynamic colors for Recharts SVG elements (can't use Tailwind classes here)
   const gridColor  = isDark ? '#1E293B' : '#E2E8F0';
@@ -187,7 +106,15 @@ export default function AnalyticsChart() {
         </div>
 
         {/* Location Filter — multi-select dropdown */}
-        <LocationMultiSelect selected={selectedLocations} onChange={setSelectedLocations} />
+        <MultiSelect
+          options={locationOptions}
+          selected={selectedLocations}
+          onChange={setSelectedLocations}
+          icon={MapPin}
+          label="Lokasi"
+          allLabel="Semua Lokasi"
+          align="right"
+        />
       </div>
 
       {/* Chart */}

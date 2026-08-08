@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
-  ArrowLeft, Wifi, WifiOff, Settings, Save, X, Check, Plus, RefreshCw, Shield, Trash2, AlertTriangle,
+  ArrowLeft, Wifi, WifiOff, Settings, Save, X, Check, Plus, RefreshCw, Shield, Trash2, AlertTriangle, MapPin, Video,
 } from 'lucide-react';
 import TopHeader from '../components/layout/TopHeader';
 import RoiEditor from '../components/dashboard/RoiEditor';
@@ -125,18 +125,12 @@ export default function CameraDetailPage() {
             <ArrowLeft className="w-4 h-4" />
           </button>
           <div>
-            <h1 className="text-lg font-bold text-slate-100">{camera.name}</h1>
+            <h1 className="text-lg font-bold dark:text-slate-100 text-slate-900">{camera.name}</h1>
             <div className="flex items-center gap-2 mt-0.5">
               <span className="text-xs font-mono text-sky-400">{camera.id}</span>
               <span className="text-slate-700">·</span>
               <span className="text-xs text-slate-500">{camera.location}</span>
-              <span
-                className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border
-                             ${isOffline ? 'text-slate-500 border-slate-700 bg-slate-800'
-                               : camera.status === 'violation'
-                                 ? 'badge-violation'
-                                 : 'badge-compliant'}`}
-              >
+              <span className={isOffline ? 'badge-offline' : camera.status === 'violation' ? 'badge-violation' : 'badge-compliant'}>
                 {isOffline ? 'OFFLINE' : camera.status === 'violation' ? 'PELANGGARAN' : 'PATUH'}
               </span>
             </div>
@@ -193,10 +187,50 @@ export default function CameraDetailPage() {
                 </>
               )}
             </div>
+
+            {/* ── Camera Info strip — fills the space below the fixed-aspect video
+                so the stream card doesn't leave a big empty gap next to the
+                (usually taller) config column. Visible to every role. ── */}
+            <div className="px-4 pb-4 grid grid-cols-2 gap-3 text-xs">
+              <div>
+                <p className="text-slate-500 mb-1 flex items-center gap-1"><MapPin className="w-3 h-3" />Lokasi</p>
+                <p className="dark:text-slate-300 text-slate-700 font-medium">{camera.location}</p>
+              </div>
+              <div>
+                <p className="text-slate-500 mb-1 flex items-center gap-1"><Video className="w-3 h-3" />RTSP URL</p>
+                <p className="dark:text-slate-300 text-slate-700 font-mono text-[11px] break-all">{camera.rtsp ?? '—'}</p>
+              </div>
+              <div className="col-span-2">
+                <p className="text-slate-500 mb-1.5 flex items-center gap-1"><Shield className="w-3 h-3" />APD Wajib di Area Ini</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {(camera.required_classes ?? VIOLATION_CLASSES).length === 0 ? (
+                    <span className="text-slate-600 italic">Belum ada APD wajib.</span>
+                  ) : (
+                    (camera.required_classes ?? VIOLATION_CLASSES).map((cls) => (
+                      <span key={cls} className="badge-compliant">{EQUIPMENT_LABELS_ID[cls] ?? cls}</span>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
           </div>
 
-          {/* ── Config Panels ── */}
-          <div className="space-y-4">
+          {/* ── Feed Pelanggaran (swapped in — was at the bottom, now next to
+              the stream so it's visible without scrolling; config panels
+              moved below where they have full width to work with) ── */}
+          <div className="glass-card flex flex-col overflow-hidden">
+            <div className="section-header px-4 pt-4 pb-2">
+              <span className="w-1.5 h-1.5 rounded-full bg-rose-400 flex-shrink-0" />
+              Feed Pelanggaran Kamera Ini
+            </div>
+            <div className="flex-1 min-h-0 px-4 pb-4">
+              <ViolationFeed cameraId={camera.id} />
+            </div>
+          </div>
+        </div>
+
+        {/* ── Config Panels — full width below the stream/feed row ── */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
 
             {/* ── ADMIN SECTION: Edit Camera Info ── */}
             {isAdmin() && (
@@ -406,27 +440,36 @@ export default function CameraDetailPage() {
             {/* ── MANAGER SECTION: ROI Editor ── */}
             {isManager() && <RoiEditor camera={camera} onSaved={(roi) => setCamera(c => ({ ...c, ...roi }))} />}
 
-            {/* Operator info box */}
+            {/* Operator view — read-only summary instead of just a "no access"
+                notice, so this column isn't mostly empty space for that role. */}
             {!isAdmin() && !isManager() && (
-              <div className="glass-card p-4 text-center">
-                <Shield className="w-8 h-8 text-slate-700 mx-auto mb-2" />
-                <p className="text-xs text-slate-500">
-                  Konfigurasi kamera hanya tersedia untuk Admin dan Manager.
-                </p>
+              <div className="glass-card p-4 space-y-4">
+                <div className="section-header mb-0">
+                  <Shield className="w-3.5 h-3.5 text-sky-400" />
+                  Ringkasan Kamera
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 text-xs">
+                  <div>
+                    <p className="text-slate-500 mb-1">Camera ID</p>
+                    <p className="text-sky-400 font-mono">{camera.id}</p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500 mb-1">Status</p>
+                    <span className={isOffline ? 'badge-offline' : camera.status === 'violation' ? 'badge-violation' : 'badge-compliant'}>
+                      {isOffline ? 'OFFLINE' : camera.status === 'violation' ? 'PELANGGARAN' : 'PATUH'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-start gap-2 pt-3 dark:border-slate-800 border-slate-200 border-t">
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-400 flex-shrink-0 mt-0.5" />
+                  <p className="text-[10px] text-slate-500 leading-relaxed">
+                    Konfigurasi (aturan APD, ROI, info kamera) hanya dapat diubah oleh Admin atau Manager.
+                  </p>
+                </div>
               </div>
             )}
-          </div>
-        </div>
-
-        {/* ── Violation Feed for this camera ── */}
-        <div className="flex flex-col" style={{ height: '380px' }}>
-          <div className="section-header">
-            <span className="w-1.5 h-1.5 rounded-full bg-rose-400 flex-shrink-0" />
-            Feed Pelanggaran Kamera Ini
-          </div>
-          <div className="flex-1 min-h-0">
-            <ViolationFeed cameraId={camera.id} />
-          </div>
         </div>
       </main>
     </div>

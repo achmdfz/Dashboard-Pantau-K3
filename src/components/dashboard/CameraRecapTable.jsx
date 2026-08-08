@@ -56,7 +56,7 @@ export default function CameraRecapTable() {
       </div>
 
       {/* Table Header */}
-      <div className="grid grid-cols-[1fr_auto_auto] gap-2 px-4 py-2
+      <div className="grid grid-cols-[1fr_84px_44px] gap-2 px-4 py-2
                        dark:border-slate-800 border-slate-200 border-b
                        text-[10px] font-semibold uppercase tracking-wider
                        dark:text-slate-600 text-slate-400 flex-shrink-0">
@@ -84,7 +84,7 @@ export default function CameraRecapTable() {
                   key={cam.camera_id}
                   id={`recap-row-${cam.camera_id}`}
                   onClick={() => navigate(`/camera/${cam.camera_id}`)}
-                  className={`w-full grid grid-cols-[1fr_auto_auto] gap-2 px-4 py-3
+                  className={`w-full grid grid-cols-[1fr_84px_44px] gap-2 px-4 py-3
                                text-left dark:hover:bg-slate-800/40 hover:bg-slate-100/70
                                transition-colors group
                                ${isTop ? 'bg-amber-500/5' : ''}`}
@@ -93,12 +93,12 @@ export default function CameraRecapTable() {
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 mb-1">
                       <StatusDot status={cam.status} />
-                      <span className={`text-xs font-semibold truncate
+                      <span className={`text-xs font-semibold truncate min-w-0
                                         ${isTop ? 'text-amber-400' : 'dark:text-slate-200 text-slate-800'}`}>
                         {cam.name}
                       </span>
                       {isTop && (
-                        <span className="badge-warning text-[9px] px-1 py-0">▲ Tertinggi</span>
+                        <span className="badge-warning text-[9px] px-1 py-0 flex-shrink-0 whitespace-nowrap">▲ Tertinggi</span>
                       )}
                     </div>
                     {/* Progress bar */}
@@ -112,16 +112,21 @@ export default function CameraRecapTable() {
                     <span className="text-[9px] text-sky-400 font-mono mt-0.5 block">{cam.camera_id}</span>
                   </div>
 
-                  {/* Location badge */}
-                  <div className="self-center">
-                     <span className="text-[10px] dark:text-slate-500 text-slate-600
-                                      dark:bg-slate-800 bg-slate-100 px-2 py-0.5 rounded whitespace-nowrap">
+                  {/* Location badge — fixed width + truncate so a long area name
+                      (e.g. "Main Gate / Pintu Masuk Area Kerja") can't blow out
+                      this column and throw off alignment with the header/other rows. */}
+                  <div className="self-center min-w-0">
+                     <span
+                       title={cam.location}
+                       className="block text-[10px] dark:text-slate-500 text-slate-600
+                                  dark:bg-slate-800 bg-slate-100 px-2 py-0.5 rounded truncate"
+                     >
                        {cam.location}
                      </span>
                   </div>
 
                   {/* Violation count */}
-                  <div className="w-12 flex items-center justify-end gap-1 self-center">
+                  <div className="flex items-center justify-end gap-1 self-center">
                      <span className={`text-sm font-bold font-mono
                                        ${isTop ? 'text-amber-400' : cam.total_violations > 10 ? 'text-rose-400' : 'dark:text-slate-300 text-slate-700'}`}>
                       {cam.total_violations}

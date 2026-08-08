@@ -34,7 +34,7 @@ export default function TopHeader() {
   return (
     <header
       id="top-header"
-      className="sticky top-0 z-50 flex items-center justify-between px-4 py-2.5
+      className="sticky top-0 z-50 flex flex-wrap items-center justify-between gap-y-2 px-4 py-2.5
                  dark:bg-slate-950/95 bg-white/95
                  dark:border-slate-800 border-slate-200
                  border-b backdrop-blur-md"
@@ -64,11 +64,13 @@ export default function TopHeader() {
         {/* Divider */}
         <div className="h-8 w-px dark:bg-slate-800 bg-slate-200 hidden sm:block" />
 
-        {/* System Status */}
-        <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg
-                        bg-emerald-500/5 border border-emerald-500/20">
-          <span className="dot-online" />
-          <span className="text-xs font-semibold text-emerald-400">SISTEM AKTIF</span>
+        {/* System Status — reflects the actual health check, not decorative */}
+        <div className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border
+                        ${systemOnline ? 'bg-emerald-500/5 border-emerald-500/20' : 'bg-rose-500/5 border-rose-500/20'}`}>
+          <span className={systemOnline ? 'dot-online' : 'dot-violation'} />
+          <span className={`text-xs font-semibold ${systemOnline ? 'text-emerald-400' : 'text-rose-400'}`}>
+            {systemOnline ? 'SISTEM AKTIF' : 'SISTEM BERMASALAH'}
+          </span>
         </div>
 
         {/* Camera Count */}
@@ -83,7 +85,7 @@ export default function TopHeader() {
       </div>
 
       {/* ── CENTER: Jetson Latency ── */}
-      <div className="flex items-center gap-2">
+      <div className="hidden lg:flex items-center gap-2 flex-shrink-0">
         <div className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border font-mono text-xs
                          ${isHighLatency
                            ? 'bg-amber-500/10 border-amber-500/30 text-amber-500 dark:text-amber-400'

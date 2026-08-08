@@ -77,7 +77,7 @@ export default function LoginPage() {
                 value={username}
                 onChange={e => { setUsername(e.target.value); setError(''); }}
                 placeholder="Masukkan username..."
-                className="input-field pl-9"
+                className="input-field !pl-9"
               />
             </div>
           </div>
@@ -98,7 +98,7 @@ export default function LoginPage() {
                 value={password}
                 onChange={e => { setPassword(e.target.value); setError(''); }}
                 placeholder="Masukkan kata sandi..."
-                className="input-field pl-9 pr-10"
+                className="input-field !pl-9 !pr-10"
               />
               <button
                 type="button"

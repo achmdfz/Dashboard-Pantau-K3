@@ -21,7 +21,7 @@ function StatusBadge({ status }) {
   );
 }
 
-function CameraCard({ camera }) {
+function CameraCard({ camera, maxWidth }) {
   const navigate = useNavigate();
   const isOffline = camera.status === 'offline';
 
@@ -32,7 +32,7 @@ function CameraCard({ camera }) {
       className="relative glass-card overflow-hidden cursor-pointer
                  hover:border-sky-500/40 hover:shadow-lg hover:shadow-sky-500/5
                  transition-all duration-300 group"
-      style={{ aspectRatio: '16/9', minHeight: '150px' }}
+      style={{ aspectRatio: '16/9', minHeight: '225px', flex: '1 1 360px', maxWidth }}
     >
       {/* ── Video area (always dark — simulates real CCTV feed) ── */}
       {isOffline ? (
@@ -109,7 +109,8 @@ function CameraCard({ camera }) {
   );
 }
 
-export default function CameraWall() {
+/** @param {{ locations?: Set<string> }} props — non-empty set scopes the wall to those locations */
+export default function CameraWall({ locations } = {}) {
   const [cameras, setCameras] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -127,23 +128,40 @@ export default function CameraWall() {
 
   if (loading) {
     return (
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 animate-pulse">
+      <div className="flex flex-wrap gap-3 animate-pulse">
         {Array.from({ length: 6 }).map((_, i) => (
-          <div key={i} className="rounded-xl dark:bg-slate-800/50 bg-slate-200/50" style={{ aspectRatio: '16/9', minHeight: '150px' }} />
+          <div key={i} className="rounded-xl dark:bg-slate-800/50 bg-slate-200/50"
+               style={{ aspectRatio: '16/9', minHeight: '225px', flex: '1 1 360px', maxWidth: '520px' }} />
         ))}
       </div>
     );
   }
 
+  const visible = locations && locations.size > 0
+    ? cameras.filter(cam => locations.has(cam.location))
+    : cameras;
+
+  // A handful of results shouldn't sit capped at card-grid width with empty
+  // space beside them — let them grow much bigger the fewer there are.
+  const cardMaxWidth =
+    visible.length === 1 ? '900px' :
+    visible.length === 2 ? '640px' :
+    '520px';
+
   return (
     <div
       id="camera-wall"
-      className="grid gap-3"
-      style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))' }}
+      className="flex flex-wrap gap-3 justify-center"
     >
-      {cameras.slice(0, 6).map(cam => (
-        <CameraCard key={cam.id} camera={cam} />
-      ))}
+      {visible.length === 0 ? (
+        <div className="w-full py-12 text-center text-sm text-slate-500">
+          Tidak ada kamera di lokasi yang dipilih.
+        </div>
+      ) : (
+        visible.map(cam => (
+          <CameraCard key={cam.id} camera={cam} maxWidth={cardMaxWidth} />
+        ))
+      )}
     </div>
   );
 }

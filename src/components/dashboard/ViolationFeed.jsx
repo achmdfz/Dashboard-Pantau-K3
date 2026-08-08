@@ -44,7 +44,7 @@ function ViolationEntry({ violation, isNew, onClick }) {
 
         {/* Missing APD Tags */}
         <div className="flex flex-wrap gap-1">
-          {violation.missing_apd.map((cls) => (
+          {[...new Set(violation.missing_apd)].map((cls) => (
             <span key={cls} className="badge-violation text-[9px] px-1.5 py-0.5">
               {CLASS_LABELS_ID[cls] ?? cls}
             </span>
@@ -55,8 +55,8 @@ function ViolationEntry({ violation, isNew, onClick }) {
   );
 }
 
-/** @param {{ cameraId?: string }} props — pass cameraId to scope the feed to one camera (Camera Detail page) */
-export default function ViolationFeed({ cameraId } = {}) {
+/** @param {{ cameraId?: string, locations?: Set<string> }} props — cameraId scopes to one camera (Camera Detail page); locations scopes to a set of areas (Dashboard filter) */
+export default function ViolationFeed({ cameraId, locations } = {}) {
   const [violations, setViolations] = useState([]);
   const [newIds, setNewIds] = useState(new Set());
   const [selected, setSelected] = useState(null);
@@ -92,7 +92,10 @@ export default function ViolationFeed({ cameraId } = {}) {
     return () => { mounted = false; clearInterval(interval); };
   }, [cameraId]);
 
-  const totalToday = violations.length;
+  const visibleViolations = locations && locations.size > 0
+    ? violations.filter(v => locations.has(v.location))
+    : violations;
+  const totalToday = visibleViolations.length;
 
   return (
     <div className="glass-card flex flex-col h-full overflow-hidden">
@@ -109,20 +112,12 @@ export default function ViolationFeed({ cameraId } = {}) {
         </div>
       </div>
 
-      {/* Live ticker badge */}
-      <div className="px-3 py-1.5 dark:border-slate-800 border-slate-200 border-b flex-shrink-0">
-        <div className="flex items-center gap-1.5">
-          <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
-          <span className="text-[10px] text-slate-500 font-medium">Update setiap 15 detik</span>
-        </div>
-      </div>
-
       {/* Scrollable list */}
       <div
         ref={containerRef}
         className="flex-1 overflow-y-auto p-2.5 space-y-2 min-h-0"
       >
-        {violations.length === 0 ? (
+        {visibleViolations.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-center py-8">
             <div className="w-12 h-12 rounded-full bg-emerald-500/10 border border-emerald-500/20
                             flex items-center justify-center mb-3">
@@ -132,7 +127,7 @@ export default function ViolationFeed({ cameraId } = {}) {
             <p className="text-[10px] text-slate-600 mt-1">Semua area dalam kondisi patuh</p>
           </div>
         ) : (
-          violations.map((v) => (
+          visibleViolations.map((v) => (
             <ViolationEntry
               key={v.id}
               violation={v}

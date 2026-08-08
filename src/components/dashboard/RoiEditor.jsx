@@ -25,24 +25,25 @@ export default function RoiEditor({ camera, onSaved }) {
   const [displaySize, setDisplaySize] = useState({ width: 0, height: 0 });
 
   const [points, setPoints] = useState([]);          // display-space [x,y] pairs
-  const [isActive, setIsActive] = useState(camera.roi_active ?? false);
+  const [isActive, setIsActive] = useState(camera.roi_enabled ?? false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [saveError, setSaveError] = useState(false);
 
-  // ── Reference frame: prefer the RTSP snapshot captured when the camera was
-  //    added, fall back to the most recent violation snapshot, else none ──
+  // ── Reference frame: prefer the dedicated calibration snapshot the edge
+  //    engine uploads specifically for ROI drawing (camera.snapshot_url —
+  //    already an absolute URL, served from its own /snapshots/ static
+  //    mount), fall back to the most recent violation's photo if that
+  //    doesn't exist yet (e.g. no camera has come online since setup). ──
   useEffect(() => {
     let mounted = true;
     let objectUrl = null;
     setImgLoading(true);
 
     (async () => {
-      if (camera.reference_snapshot) {
-        const blobUrl = await fetchSnapshotBlob(camera.reference_snapshot);
-        if (!mounted) return;
-        objectUrl = blobUrl;
-        setRefImage(blobUrl ?? camera.reference_snapshot);
-        setRefSource('rtsp');
+      if (camera.snapshot_url) {
+        setRefImage(camera.snapshot_url);
+        setRefSource('snapshot');
         setImgLoading(false);
         return;
       }
@@ -61,19 +62,20 @@ export default function RoiEditor({ camera, onSaved }) {
     })();
 
     return () => { mounted = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
-  }, [camera.id, camera.reference_snapshot]);
+  }, [camera.id, camera.snapshot_url]);
 
-  // ── Seed existing ROI (native-res) scaled into display space once we know both sizes ──
+  // ── Seed existing ROI (native-res) scaled into display space once we know both sizes.
+  //    roi_points has no accompanying frame_width/frame_height from the backend — it's
+  //    stored in the native pixel space of whatever snapshot it was drawn against, so we
+  //    scale using the current reference image's own natural size. ──
   useEffect(() => {
-    if (!displaySize.width || !camera.roi_polygon?.length) return;
-    const frameW = camera.roi_frame_width || naturalSize.width;
-    const frameH = camera.roi_frame_height || naturalSize.height;
-    const scaleX = displaySize.width / frameW;
-    const scaleY = displaySize.height / frameH;
-    setPoints(camera.roi_polygon.map(([x, y]) => [x * scaleX, y * scaleY]));
+    if (!displaySize.width || !naturalSize.width || !camera.roi_points?.length) return;
+    const scaleX = displaySize.width / naturalSize.width;
+    const scaleY = displaySize.height / naturalSize.height;
+    setPoints(camera.roi_points.map(([x, y]) => [x * scaleX, y * scaleY]));
     // Only seed once, when the display surface first becomes available.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [displaySize.width, displaySize.height]);
+  }, [displaySize.width, displaySize.height, naturalSize.width, naturalSize.height]);
 
   const handleImgLoad = () => {
     const img = imgRef.current;
@@ -96,16 +98,27 @@ export default function RoiEditor({ camera, onSaved }) {
   const handleSave = async () => {
     if (points.length < 3) return;
     setSaving(true);
-    const frameW = displaySize.width ? naturalSize.width : DEFAULT_FRAME_WIDTH;
-    const frameH = displaySize.height ? naturalSize.height : DEFAULT_FRAME_HEIGHT;
-    const scaleX = displaySize.width ? frameW / displaySize.width : 1;
-    const scaleY = displaySize.height ? frameH / displaySize.height : 1;
-    const roiPolygon = points.map(([x, y]) => [Math.round(x * scaleX), Math.round(y * scaleY)]);
+    setSaveError(false);
+    // roi_points are stored in the reference image's native pixel space —
+    // scale display-space clicks up to that before sending.
+    const scaleX = displaySize.width ? naturalSize.width / displaySize.width : 1;
+    const scaleY = displaySize.height ? naturalSize.height / displaySize.height : 1;
+    const roiPoints = points.map(([x, y]) => [Math.round(x * scaleX), Math.round(y * scaleY)]);
 
-    await updateCameraRoi(camera.id, { roiPolygon, roiActive: isActive, frameWidth: frameW, frameHeight: frameH });
+    const result = await updateCameraRoi(camera.id, {
+      roiEnabled: isActive,
+      roiPoints,
+      frameWidth: naturalSize.width,
+      frameHeight: naturalSize.height,
+    });
     setSaving(false);
+    if (!result) {
+      setSaveError(true);
+      setTimeout(() => setSaveError(false), 3000);
+      return;
+    }
     setSaved(true);
-    onSaved?.({ roi_polygon: roiPolygon, roi_active: isActive });
+    onSaved?.({ roi_points: roiPoints, roi_enabled: isActive });
     setTimeout(() => setSaved(false), 2000);
   };
 
@@ -164,7 +177,7 @@ export default function RoiEditor({ camera, onSaved }) {
             />
             <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded text-[9px] font-medium
                               bg-black/60 text-slate-300 pointer-events-none">
-              {refSource === 'rtsp' ? 'Snapshot RTSP otomatis' : 'Dari pelanggaran terakhir'}
+              {refSource === 'snapshot' ? 'Snapshot kalibrasi dari Edge Engine' : 'Dari pelanggaran terakhir'}
             </span>
           </>
         ) : (
@@ -216,16 +229,20 @@ export default function RoiEditor({ camera, onSaved }) {
         disabled={points.length < 3 || saving}
         className={`w-full flex items-center justify-center gap-2 py-2 mt-2 rounded-lg
                      font-semibold text-sm transition-all duration-200 disabled:opacity-40
-                     ${saved ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-400' : 'btn-primary'}`}
+                     ${saved ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-400'
+                       : saveError ? 'bg-rose-500/20 border border-rose-500/40 text-rose-400'
+                       : 'btn-primary'}`}
       >
         {saving ? (
           <RefreshCw className="w-3.5 h-3.5 animate-spin" />
         ) : saved ? (
           <Check className="w-3.5 h-3.5" />
+        ) : saveError ? (
+          <ImageOff className="w-3.5 h-3.5" />
         ) : (
           <Save className="w-3.5 h-3.5" />
         )}
-        {saving ? 'Menyimpan...' : saved ? 'ROI Tersimpan!' : 'Simpan ROI'}
+        {saving ? 'Menyimpan...' : saved ? 'ROI Tersimpan!' : saveError ? 'Gagal menyimpan — coba lagi' : 'Simpan ROI'}
       </button>
     </div>
   );

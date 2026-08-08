@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { X, ImageOff } from 'lucide-react';
 import { fetchSnapshotBlob } from '../../services/api';
 import { CLASS_LABELS_ID } from '../../constants/masterClasses';
@@ -28,7 +29,7 @@ export default function ViolationDetailModal({ violation, onClose }) {
 
   if (!violation) return null;
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in"
       onClick={onClose}
@@ -39,7 +40,7 @@ export default function ViolationDetailModal({ violation, onClose }) {
       >
         <div className="flex items-start justify-between">
           <div>
-            <h3 className="text-sm font-bold text-slate-100">Detail Pelanggaran</h3>
+            <h3 className="text-sm font-bold dark:text-slate-100 text-slate-800">Detail Pelanggaran</h3>
             <p className="text-xs text-slate-500 mt-0.5">#{violation.id} · {violation.camera_name}</p>
           </div>
           <button onClick={onClose} className="btn-ghost p-1.5">
@@ -75,27 +76,27 @@ export default function ViolationDetailModal({ violation, onClose }) {
         <div className="grid grid-cols-2 gap-3 text-xs">
           <div>
             <p className="text-slate-500 mb-1">Kamera</p>
-            <p className="text-slate-200 font-medium">{violation.camera_name}</p>
+            <p className="dark:text-slate-200 text-slate-800 font-medium">{violation.camera_name}</p>
             <p className="text-sky-400 font-mono text-[10px]">{violation.camera_id}</p>
           </div>
           <div>
             <p className="text-slate-500 mb-1">Lokasi</p>
-            <p className="text-slate-200 font-medium">{violation.location}</p>
+            <p className="dark:text-slate-200 text-slate-800 font-medium">{violation.location}</p>
           </div>
           <div>
             <p className="text-slate-500 mb-1">Waktu</p>
-            <p className="text-slate-200">{new Date(violation.timestamp).toLocaleString('id-ID')}</p>
+            <p className="dark:text-slate-200 text-slate-800">{new Date(violation.timestamp).toLocaleString('id-ID')}</p>
           </div>
           <div>
             <p className="text-slate-500 mb-1">Confidence</p>
-            <p className="text-slate-200 font-mono">{Math.round(violation.confidence * 100)}%</p>
+            <p className="dark:text-slate-200 text-slate-800 font-mono">{Math.round(violation.confidence * 100)}%</p>
           </div>
         </div>
 
         <div>
           <p className="text-slate-500 text-xs mb-2">APD Tidak Dikenakan</p>
           <div className="flex flex-wrap gap-1.5">
-            {violation.missing_apd.map((cls) => (
+            {[...new Set(violation.missing_apd)].map((cls) => (
               <span key={cls} className="badge-violation">
                 {CLASS_LABELS_ID[cls] ?? cls}
               </span>
@@ -103,6 +104,7 @@ export default function ViolationDetailModal({ violation, onClose }) {
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -1,15 +1,22 @@
-import { useState, useEffect, useCallback } from 'react';
-import { FileText, Download, Filter, Search, ChevronLeft, ChevronRight, Eye, Calendar } from 'lucide-react';
+import { useState, useEffect, useMemo } from 'react';
+import { FileText, Download, Filter, Search, ChevronLeft, ChevronRight, Eye, Calendar, MapPin, Shield } from 'lucide-react';
 import TopHeader from '../components/layout/TopHeader';
 import ViolationDetailModal from '../components/dashboard/ViolationDetailModal';
-import { getViolations, exportToCsv } from '../services/api';
-import { CLASS_LABELS_ID, VIOLATION_CLASSES, CAMERA_LOCATIONS } from '../constants/masterClasses';
+import MultiSelect from '../components/dashboard/MultiSelect';
+import useCameraLocations from '../hooks/useCameraLocations';
+import { getRecentViolations, exportToCsv } from '../services/api';
+import { CLASS_LABELS_ID, VIOLATION_CLASSES } from '../constants/masterClasses';
 
 const PAGE_SIZE = 15;
+// How many recent rows to pull as the working pool for client-side filtering —
+// location/class multi-select and the date range all apply on top of this in
+// memory, since the real backend only supports single-value area/jenis filters.
+const POOL_SIZE = 500;
+
+const CLASS_OPTIONS = VIOLATION_CLASSES.map((cls) => ({ value: cls, label: CLASS_LABELS_ID[cls] ?? cls }));
 
 export default function ReportsPage() {
-  const [violations, setViolations] = useState([]);
-  const [total, setTotal] = useState(0);
+  const [pool, setPool] = useState([]);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [selectedViolation, setSelectedViolation] = useState(null);
@@ -18,42 +25,47 @@ export default function ReportsPage() {
   const [search, setSearch] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
-  const [filterClass, setFilterClass] = useState('');
-  const [filterLocation, setFilterLocation] = useState('');
+  const [filterClasses, setFilterClasses] = useState(new Set());
+  const [filterLocations, setFilterLocations] = useState(new Set());
+  const locationOptions = useCameraLocations();
 
-  const fetchData = useCallback(async () => {
+  useEffect(() => {
+    let mounted = true;
     setLoading(true);
-    const res = await getViolations({
-      limit: PAGE_SIZE,
-      offset: (page - 1) * PAGE_SIZE,
-      class_name: filterClass || undefined,
-      location: filterLocation && filterLocation !== 'Semua' ? filterLocation : undefined,
-      date_from: dateFrom || undefined,
-      date_to: dateTo || undefined,
+    getRecentViolations(POOL_SIZE).then((data) => {
+      if (!mounted) return;
+      setPool(data ?? []);
+      setLoading(false);
     });
-    setViolations(res?.items ?? res ?? []);
-    setTotal(res?.total ?? (res?.items ?? res ?? []).length);
-    setLoading(false);
-  }, [page, filterClass, filterLocation, dateFrom, dateTo]);
+    return () => { mounted = false; };
+  }, []);
 
-  useEffect(() => { fetchData(); }, [fetchData]);
+  // All filtering + search happens client-side over the fetched pool —
+  // resets back to page 1 whenever a filter actually changes the result set.
+  const filtered = useMemo(() => {
+    let rows = pool;
+    if (filterLocations.size > 0) rows = rows.filter(v => filterLocations.has(v.location));
+    if (filterClasses.size > 0) rows = rows.filter(v => v.missing_apd.some(c => filterClasses.has(c)));
+    if (dateFrom) rows = rows.filter(v => new Date(v.timestamp) >= new Date(dateFrom));
+    if (dateTo) rows = rows.filter(v => new Date(v.timestamp) <= new Date(`${dateTo}T23:59:59`));
+    if (search) {
+      const q = search.toLowerCase();
+      rows = rows.filter(v =>
+        v.camera_name.toLowerCase().includes(q) ||
+        v.location.toLowerCase().includes(q) ||
+        v.missing_apd.some(a => a.toLowerCase().includes(q))
+      );
+    }
+    return rows;
+  }, [pool, filterLocations, filterClasses, dateFrom, dateTo, search]);
 
-  const handleExport = async () => {
-    const all = await getViolations({ limit: 1000, offset: 0 });
-    const items = all?.items ?? all ?? [];
-    exportToCsv(items);
-  };
+  useEffect(() => { setPage(1); }, [filterLocations, filterClasses, dateFrom, dateTo, search]);
 
-  const totalPages = Math.ceil(total / PAGE_SIZE);
+  const total = filtered.length;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const displayed = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
-  // Client-side search filter
-  const displayed = search
-    ? violations.filter(v =>
-        v.camera_name.toLowerCase().includes(search.toLowerCase()) ||
-        v.location.toLowerCase().includes(search.toLowerCase()) ||
-        v.missing_apd.some(a => a.toLowerCase().includes(search.toLowerCase()))
-      )
-    : violations;
+  const handleExport = () => exportToCsv(filtered);
 
   return (
     <div className="flex flex-col min-h-screen">
@@ -68,7 +80,7 @@ export default function ReportsPage() {
               <FileText className="w-4 h-4 text-sky-400" />
             </div>
             <div>
-              <h1 className="text-lg font-bold text-slate-100">Laporan & Audit APD</h1>
+              <h1 className="text-lg font-bold dark:text-slate-100 text-slate-900">Laporan & Audit APD</h1>
               <p className="text-xs text-slate-500">Riwayat pelanggaran kelengkapan APD terdeteksi</p>
             </div>
           </div>
@@ -86,7 +98,7 @@ export default function ReportsPage() {
         <div className="glass-card p-4">
           <div className="flex items-center gap-2 mb-3">
             <Filter className="w-3.5 h-3.5 text-sky-400" />
-            <span className="text-xs font-semibold text-slate-300">Filter Laporan</span>
+            <span className="text-xs font-semibold dark:text-slate-300 text-slate-700">Filter Laporan</span>
           </div>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             {/* Search */}
@@ -94,37 +106,34 @@ export default function ReportsPage() {
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500" />
               <input
                 id="search-filter"
-                className="input-dark pl-8"
+                className="input-dark !pl-8"
                 placeholder="Cari kamera / area..."
                 value={search}
                 onChange={e => setSearch(e.target.value)}
               />
             </div>
 
-            {/* APD Class */}
-            <select
-              id="class-filter"
-              className="input-dark"
-              value={filterClass}
-              onChange={e => { setFilterClass(e.target.value); setPage(1); }}
-            >
-              <option value="">Semua Jenis APD</option>
-              {VIOLATION_CLASSES.map(cls => (
-                <option key={cls} value={cls}>{CLASS_LABELS_ID[cls] ?? cls}</option>
-              ))}
-            </select>
+            {/* APD Class — multi-select */}
+            <MultiSelect
+              options={CLASS_OPTIONS}
+              selected={filterClasses}
+              onChange={setFilterClasses}
+              icon={Shield}
+              label="APD"
+              allLabel="Semua Jenis APD"
+              triggerClassName="w-full justify-between"
+            />
 
-            {/* Location */}
-            <select
-              id="location-filter"
-              className="input-dark"
-              value={filterLocation}
-              onChange={e => { setFilterLocation(e.target.value); setPage(1); }}
-            >
-              {CAMERA_LOCATIONS.map(loc => (
-                <option key={loc} value={loc}>{loc}</option>
-              ))}
-            </select>
+            {/* Location — multi-select */}
+            <MultiSelect
+              options={locationOptions}
+              selected={filterLocations}
+              onChange={setFilterLocations}
+              icon={MapPin}
+              label="Lokasi"
+              allLabel="Semua Lokasi"
+              triggerClassName="w-full justify-between"
+            />
 
             {/* Date range */}
             <div className="flex gap-2 col-span-2 md:col-span-1">
@@ -133,9 +142,9 @@ export default function ReportsPage() {
                 <input
                   id="date-from"
                   type="date"
-                  className="input-dark pl-7 text-[11px]"
+                  className="input-dark !pl-7 text-[11px]"
                   value={dateFrom}
-                  onChange={e => { setDateFrom(e.target.value); setPage(1); }}
+                  onChange={e => setDateFrom(e.target.value)}
                 />
               </div>
               <div className="relative flex-1">
@@ -143,9 +152,9 @@ export default function ReportsPage() {
                 <input
                   id="date-to"
                   type="date"
-                  className="input-dark pl-7 text-[11px]"
+                  className="input-dark !pl-7 text-[11px]"
                   value={dateTo}
-                  onChange={e => { setDateTo(e.target.value); setPage(1); }}
+                  onChange={e => setDateTo(e.target.value)}
                 />
               </div>
             </div>
@@ -156,8 +165,8 @@ export default function ReportsPage() {
         <div className="glass-card overflow-hidden">
           {/* Table Header */}
           <div className="grid grid-cols-[auto_1fr_1fr_1fr_auto_auto] gap-4 px-4 py-3
-                           border-b border-slate-800 text-[10px] font-semibold uppercase
-                           tracking-wider text-slate-600">
+                           dark:border-slate-800 border-slate-200 border-b text-[10px] font-semibold uppercase
+                           tracking-wider dark:text-slate-600 text-slate-400">
             <span>#</span>
             <span>Waktu</span>
             <span>Kamera</span>
@@ -167,10 +176,10 @@ export default function ReportsPage() {
           </div>
 
           {/* Rows */}
-          <div className="divide-y divide-slate-800/50">
+          <div className="divide-y dark:divide-slate-800/50 divide-slate-200/70">
             {loading ? (
               Array.from({ length: 8 }).map((_, i) => (
-                <div key={i} className="h-12 mx-4 my-2 rounded-lg bg-slate-800/30 animate-pulse" />
+                <div key={i} className="h-12 mx-4 my-2 rounded-lg dark:bg-slate-800/30 bg-slate-200/40 animate-pulse" />
               ))
             ) : displayed.length === 0 ? (
               <div className="py-16 text-center text-slate-500 text-sm">
@@ -182,32 +191,32 @@ export default function ReportsPage() {
                   key={v.id}
                   id={`report-row-${v.id}`}
                   className="grid grid-cols-[auto_1fr_1fr_1fr_auto_auto] gap-4 px-4 py-3
-                              items-center hover:bg-slate-800/30 transition-colors"
+                              items-center dark:hover:bg-slate-800/30 hover:bg-slate-100/70 transition-colors"
                 >
                   {/* Row number */}
-                  <span className="text-[10px] text-slate-600 font-mono w-6">
+                  <span className="text-[10px] dark:text-slate-600 text-slate-400 font-mono w-6">
                     {(page - 1) * PAGE_SIZE + idx + 1}
                   </span>
 
                   {/* Timestamp */}
                   <div>
-                    <p className="text-xs text-slate-300 font-mono">
+                    <p className="text-xs dark:text-slate-300 text-slate-700 font-mono">
                       {new Date(v.timestamp).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
                     </p>
-                    <p className="text-[10px] text-slate-600">
+                    <p className="text-[10px] dark:text-slate-600 text-slate-400">
                       {new Date(v.timestamp).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: '2-digit' })}
                     </p>
                   </div>
 
                   {/* Camera */}
                   <div>
-                    <p className="text-xs text-slate-200 font-medium">{v.camera_name}</p>
+                    <p className="text-xs dark:text-slate-200 text-slate-800 font-medium">{v.camera_name}</p>
                     <p className="text-[10px] text-sky-400 font-mono">{v.camera_id}</p>
                   </div>
 
                   {/* Missing APD */}
                   <div className="flex flex-wrap gap-1">
-                    {v.missing_apd.map((cls) => (
+                    {[...new Set(v.missing_apd)].map((cls) => (
                       <span key={cls} className="badge-violation text-[9px] px-1.5 py-0.5">
                         {CLASS_LABELS_ID[cls] ?? cls}
                       </span>
@@ -234,7 +243,7 @@ export default function ReportsPage() {
           </div>
 
           {/* ── Pagination ── */}
-          <div className="flex items-center justify-between px-4 py-3 border-t border-slate-800">
+          <div className="flex items-center justify-between px-4 py-3 dark:border-slate-800 border-slate-200 border-t">
             <span className="text-xs text-slate-500">
               {total} total · Halaman {page} dari {totalPages || 1}
             </span>
