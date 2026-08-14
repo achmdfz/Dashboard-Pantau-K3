@@ -3,6 +3,7 @@ import { useAuth } from './context/AuthContext';
 import Dashboard from './pages/Dashboard';
 import CameraDetailPage from './pages/CameraDetailPage';
 import ReportsPage from './pages/ReportsPage';
+import SettingsPage from './pages/SettingsPage';
 import LoginPage from './pages/LoginPage';
 
 /** Redirect unauthenticated users to /login */
@@ -40,6 +41,14 @@ export default function App() {
         element={
           <ProtectedRoute>
             <ReportsPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/settings"
+        element={
+          <ProtectedRoute>
+            <SettingsPage />
           </ProtectedRoute>
         }
       />

@@ -6,6 +6,7 @@ import {
 import TopHeader from '../components/layout/TopHeader';
 import RoiEditor from '../components/dashboard/RoiEditor';
 import ViolationFeed from '../components/dashboard/ViolationFeed';
+import useCameraLocations from '../hooks/useCameraLocations';
 import { useAuth, ROLES } from '../context/AuthContext';
 import { getCameraById, updateCamera, updateCameraRules, deleteCamera } from '../services/api';
 import { EQUIPMENT_LABELS_ID, VIOLATION_CLASSES } from '../constants/masterClasses';
@@ -14,6 +15,7 @@ export default function CameraDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { isAdmin, isManager } = useAuth();
+  const locationOptions = useCameraLocations();
 
   const [camera, setCamera] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -83,6 +85,36 @@ export default function CameraDetailPage() {
     });
   };
 
+  const streamColRef = useRef(null);
+  const [streamHeight, setStreamHeight] = useState(null);
+  const [isWideLayout, setIsWideLayout] = useState(false);
+
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const update = () => setIsWideLayout(mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, []);
+
+  useEffect(() => {
+    const el = streamColRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        // Use border-box height (includes padding) so the feed card matches
+        // the full stream card height, not just the inner content area.
+        const h = entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
+        setStreamHeight(h);
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+    // Re-run when camera loads so the observer captures the card's real height
+    // (on first mount the card is still empty / at skeleton height).
+  }, [camera?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+
   if (loading) {
     return (
       <div className="flex flex-col min-h-screen">
@@ -138,10 +170,10 @@ export default function CameraDetailPage() {
         </div>
 
         {/* ── 2-column layout: Stream + Config ── */}
-        <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-4">
+        <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-4 items-start">
 
           {/* ── Live Focus Window ── */}
-          <div className="glass-card overflow-hidden">
+          <div ref={streamColRef} className="glass-card overflow-hidden">
             <div className="section-header px-4 pt-4 pb-2">
               {isOffline ? <WifiOff className="w-3 h-3 text-slate-600" /> : <Wifi className="w-3 h-3 text-sky-400" />}
               Stream Langsung
@@ -188,9 +220,7 @@ export default function CameraDetailPage() {
               )}
             </div>
 
-            {/* ── Camera Info strip — fills the space below the fixed-aspect video
-                so the stream card doesn't leave a big empty gap next to the
-                (usually taller) config column. Visible to every role. ── */}
+            {/* ── Camera Info strip — fills the space below the fixed-aspect video ── */}
             <div className="px-4 pb-4 grid grid-cols-2 gap-3 text-xs">
               <div>
                 <p className="text-slate-500 mb-1 flex items-center gap-1"><MapPin className="w-3 h-3" />Lokasi</p>
@@ -215,11 +245,12 @@ export default function CameraDetailPage() {
             </div>
           </div>
 
-          {/* ── Feed Pelanggaran (swapped in — was at the bottom, now next to
-              the stream so it's visible without scrolling; config panels
-              moved below where they have full width to work with) ── */}
-          <div className="glass-card flex flex-col overflow-hidden">
-            <div className="section-header px-4 pt-4 pb-2">
+          {/* ── Feed Pelanggaran Kamera Ini ── */}
+          <div
+            className="glass-card flex flex-col overflow-hidden"
+            style={isWideLayout && streamHeight ? { height: streamHeight } : { height: 400 }}
+          >
+            <div className="section-header px-4 pt-4 pb-2 flex-shrink-0">
               <span className="w-1.5 h-1.5 rounded-full bg-rose-400 flex-shrink-0" />
               Feed Pelanggaran Kamera Ini
             </div>
@@ -262,13 +293,26 @@ export default function CameraDetailPage() {
                     <div key={key}>
                       <label className="text-[10px] text-slate-500 font-medium block mb-1">{label}</label>
                       {editMode ? (
-                        <input
-                          id={`edit-${key}`}
-                          className="input-dark"
-                          value={editFields[key] ?? ''}
-                          onChange={e => setEditFields(f => ({ ...f, [key]: e.target.value }))}
-                          placeholder={placeholder}
-                        />
+                        key === 'location' ? (
+                          <select
+                            id={`edit-${key}`}
+                            className="input-dark cursor-pointer text-xs"
+                            value={editFields[key] ?? ''}
+                            onChange={e => setEditFields(f => ({ ...f, [key]: e.target.value }))}
+                          >
+                            {locationOptions.map(opt => (
+                              <option key={opt.value} value={opt.value}>{opt.label}</option>
+                            ))}
+                          </select>
+                        ) : (
+                          <input
+                            id={`edit-${key}`}
+                            className="input-dark"
+                            value={editFields[key] ?? ''}
+                            onChange={e => setEditFields(f => ({ ...f, [key]: e.target.value }))}
+                            placeholder={placeholder}
+                          />
+                        )
                       ) : (
                         <p className={`text-xs px-3 py-2 rounded-lg bg-slate-800/50 border border-slate-800
                                         ${key === 'rtsp' ? 'font-mono text-sky-400 break-all' : 'text-slate-300'}`}>

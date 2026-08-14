@@ -94,7 +94,7 @@ export default function ViolationDetailModal({ violation, onClose }) {
         </div>
 
         <div>
-          <p className="text-slate-500 text-xs mb-2">APD Tidak Dikenakan</p>
+          <p className="text-slate-500 text-xs mb-2">Pelanggaran</p>
           <div className="flex flex-wrap gap-1.5">
             {[...new Set(violation.missing_apd)].map((cls) => (
               <span key={cls} className="badge-violation">

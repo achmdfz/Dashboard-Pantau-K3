@@ -6,7 +6,7 @@ Field names match the FE API contract exactly — do not rename.
 import datetime
 from typing import Any, Optional
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -41,17 +41,18 @@ class CameraRulesUpdate(BaseModel):
 
 
 class CameraRoiUpdate(BaseModel):
-    roi_polygon: list[list[float]]  # [[x1,y1],[x2,y2],...] — >=3 points, native pixel coords
+    roi_polygon: list[list[float]]  # [[x1,y1],[x2,y2],...] — >=3 points when active, native pixel coords
     roi_active: bool
     frame_width: int
     frame_height: int
 
-    @field_validator("roi_polygon")
-    @classmethod
-    def _min_three_points(cls, v: list[list[float]]) -> list[list[float]]:
-        if len(v) < 3:
-            raise ValueError("roi_polygon needs at least 3 points to form an area.")
-        return v
+    @model_validator(mode="after")
+    def _validate_polygon(self) -> "CameraRoiUpdate":
+        # Only enforce minimum 3-point rule when ROI is being activated.
+        # Allows saving an empty/cleared polygon when roi_active=False.
+        if self.roi_active and len(self.roi_polygon) < 3:
+            raise ValueError("roi_polygon needs at least 3 points to form an area when roi_active=True.")
+        return self
 
 
 class CameraOut(BaseModel):

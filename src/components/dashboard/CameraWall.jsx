@@ -5,17 +5,17 @@ import { getCameras } from '../../services/api';
 
 function StatusBadge({ status }) {
   if (status === 'violation') return (
-    <span className="badge-violation flex items-center gap-1">
+    <span className="badge-violation inline-flex items-center gap-1 w-fit">
       <AlertTriangle className="w-2.5 h-2.5" />PELANGGARAN
     </span>
   );
   if (status === 'offline') return (
-    <span className="badge-offline flex items-center gap-1">
+    <span className="badge-offline inline-flex items-center gap-1 w-fit">
       <WifiOff className="w-2.5 h-2.5" />OFFLINE
     </span>
   );
   return (
-    <span className="badge-compliant flex items-center gap-1">
+    <span className="badge-compliant inline-flex items-center gap-1 w-fit">
       <CheckCircle className="w-2.5 h-2.5" />PATUH
     </span>
   );

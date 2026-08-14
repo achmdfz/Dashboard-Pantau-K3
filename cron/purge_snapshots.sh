@@ -5,8 +5,8 @@
 # Install:
 #   sudo cp purge_snapshots.sh /usr/local/bin/
 #   sudo chmod +x /usr/local/bin/purge_snapshots.sh
-#   echo "0 2 * * * pln /usr/local/bin/purge_snapshots.sh >> /var/log/pantau-purge.log 2>&1" \
-#     | sudo tee /etc/cron.d/pantau-apd
+#   echo "0 2 * * * root /usr/local/bin/purge_snapshots.sh >> /var/log/pantau-purge.log 2>&1" \
+#     | sudo tee /etc/cron.d/pantau-apd                      
 
 SNAPSHOT_DIR="/opt/pantau-apd/snapshots"
 RETENTION_DAYS=30

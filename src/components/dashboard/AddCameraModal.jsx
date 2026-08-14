@@ -1,23 +1,33 @@
 import { useState } from 'react';
-import { X, Plus, Wifi, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { X, Plus, Wifi, AlertCircle, CheckCircle2, Shield } from 'lucide-react';
 import { addCamera } from '../../services/api';
-import { CAMERA_LOCATIONS } from '../../constants/masterClasses';
+import useCameraLocations from '../../hooks/useCameraLocations';
+import { VIOLATION_CLASSES, EQUIPMENT_LABELS_ID } from '../../constants/masterClasses';
 
-const LOCATION_OPTIONS = CAMERA_LOCATIONS.filter(l => l !== 'Semua');
-
-const EMPTY_FORM = { id: '', name: '', location: 'Boiler', rtsp: '' };
+// DB codes match EN_TO_DB_CODE in api.js
+const DEFAULT_APD = new Set(['no helmet', 'no wearpack', 'no boots']);
 
 export default function AddCameraModal({ onClose, onAdded }) {
-  const [form, setForm]     = useState(EMPTY_FORM);
-  const [saving, setSaving] = useState(false);
-  const [error, setError]   = useState('');
-  const [done, setDone]     = useState(false);
+  const locationOptions = useCameraLocations();
+  const [form, setForm]       = useState({ id: '', name: '', location: '', rtsp: '' });
+  const [apdRules, setApdRules] = useState(new Set(DEFAULT_APD));
+  const [saving, setSaving]   = useState(false);
+  const [error, setError]     = useState('');
+  const [done, setDone]       = useState(false);
+
+  const toggleApd = (cls) => setApdRules(prev => {
+    const next = new Set(prev);
+    if (next.has(cls)) next.delete(cls); else next.add(cls);
+    return next;
+  });
+
+  const selectedLocation = form.location || (locationOptions[0]?.value ?? 'Boiler');
 
   const set = (key, val) => { setForm(f => ({ ...f, [key]: val })); setError(''); };
 
   const validate = () => {
     if (!form.name.trim())     return 'Nama kamera tidak boleh kosong.';
-    if (!form.location.trim()) return 'Area / lokasi harus dipilih.';
+    if (!selectedLocation.trim()) return 'Area / lokasi harus dipilih.';
     if (form.rtsp && !form.rtsp.startsWith('rtsp://') && !form.rtsp.startsWith('http'))
       return 'RTSP URL harus dimulai dengan rtsp:// atau http.';
     return null;
@@ -33,8 +43,9 @@ export default function AddCameraModal({ onClose, onAdded }) {
       const result = await addCamera({
         id:       form.id.trim() || undefined,
         name:     form.name.trim(),
-        location: form.location,
+        location: selectedLocation,
         rtsp:     form.rtsp.trim() || undefined,
+        apd_wajib: [...apdRules],
       });
       setDone(true);
       setTimeout(() => {
@@ -124,13 +135,43 @@ export default function AddCameraModal({ onClose, onAdded }) {
             <select
               id="new-cam-location"
               className="input-field cursor-pointer"
-              value={form.location}
+              value={selectedLocation}
               onChange={e => set('location', e.target.value)}
             >
-              {LOCATION_OPTIONS.map(loc => (
-                <option key={loc} value={loc}>{loc}</option>
+              {locationOptions.map(opt => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
               ))}
             </select>
+          </div>
+
+          {/* APD Wajib */}
+          <div>
+            <label className="text-[10px] font-semibold uppercase tracking-wider dark:text-slate-500 text-slate-500 block mb-1.5">
+              <Shield className="w-3 h-3 inline mr-1 text-amber-400" />
+              APD Wajib di Area Ini
+            </label>
+            <div className="flex flex-wrap gap-1.5">
+              {VIOLATION_CLASSES.map((cls) => {
+                const selected = apdRules.has(cls);
+                return (
+                  <button
+                    key={cls}
+                    type="button"
+                    onClick={() => toggleApd(cls)}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-all duration-150 ${
+                      selected
+                        ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-400'
+                        : 'dark:bg-slate-800/50 bg-slate-100 dark:border-slate-700 border-slate-300 dark:text-slate-500 text-slate-500 hover:border-slate-500'
+                    }`}
+                  >
+                    {EQUIPMENT_LABELS_ID[cls] ?? cls}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[9px] text-slate-600 mt-1">
+              {apdRules.size === 0 ? 'Tidak ada APD wajib dipilih.' : `${apdRules.size} APD wajib dipilih`}
+            </p>
           </div>
 
           {/* RTSP URL */}

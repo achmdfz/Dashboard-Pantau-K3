@@ -96,17 +96,33 @@ export default function ReportsPage() {
 
         {/* ── Filters ── */}
         <div className="glass-card p-4">
-          <div className="flex items-center gap-2 mb-3">
-            <Filter className="w-3.5 h-3.5 text-sky-400" />
-            <span className="text-xs font-semibold dark:text-slate-300 text-slate-700">Filter Laporan</span>
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-2">
+              <Filter className="w-3.5 h-3.5 text-sky-400" />
+              <span className="text-xs font-semibold dark:text-slate-300 text-slate-700">Filter Laporan</span>
+            </div>
+            {(search || filterClasses.size > 0 || filterLocations.size > 0 || dateFrom || dateTo) && (
+              <button
+                onClick={() => {
+                  setSearch('');
+                  setFilterClasses(new Set());
+                  setFilterLocations(new Set());
+                  setDateFrom('');
+                  setDateTo('');
+                }}
+                className="text-[10px] text-rose-400 hover:underline"
+              >
+                Reset Filter
+              </button>
+            )}
           </div>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             {/* Search */}
-            <div className="relative col-span-2 md:col-span-1">
+            <div className="relative col-span-1">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500" />
               <input
                 id="search-filter"
-                className="input-dark !pl-8"
+                className="input-dark !pl-8 text-xs w-full"
                 placeholder="Cari kamera / area..."
                 value={search}
                 onChange={e => setSearch(e.target.value)}
@@ -121,7 +137,7 @@ export default function ReportsPage() {
               icon={Shield}
               label="APD"
               allLabel="Semua Jenis APD"
-              triggerClassName="w-full justify-between"
+              triggerClassName="w-full justify-between text-xs"
             />
 
             {/* Location — multi-select */}
@@ -132,31 +148,33 @@ export default function ReportsPage() {
               icon={MapPin}
               label="Lokasi"
               allLabel="Semua Lokasi"
-              triggerClassName="w-full justify-between"
+              triggerClassName="w-full justify-between text-xs"
             />
 
-            {/* Date range */}
-            <div className="flex gap-2 col-span-2 md:col-span-1">
-              <div className="relative flex-1">
-                <Calendar className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3 h-3 text-slate-500" />
-                <input
-                  id="date-from"
-                  type="date"
-                  className="input-dark !pl-7 text-[11px]"
-                  value={dateFrom}
-                  onChange={e => setDateFrom(e.target.value)}
-                />
-              </div>
-              <div className="relative flex-1">
-                <Calendar className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3 h-3 text-slate-500" />
-                <input
-                  id="date-to"
-                  type="date"
-                  className="input-dark !pl-7 text-[11px]"
-                  value={dateTo}
-                  onChange={e => setDateTo(e.target.value)}
-                />
-              </div>
+            {/* Date From */}
+            <div className="relative col-span-1">
+              <Calendar className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500 pointer-events-none" />
+              <input
+                id="date-from"
+                type="date"
+                className="input-dark !pl-8 text-xs w-full font-sans"
+                value={dateFrom}
+                onChange={e => setDateFrom(e.target.value)}
+                title="Dari Tanggal"
+              />
+            </div>
+
+            {/* Date To */}
+            <div className="relative col-span-1">
+              <Calendar className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500 pointer-events-none" />
+              <input
+                id="date-to"
+                type="date"
+                className="input-dark !pl-8 text-xs w-full font-sans"
+                value={dateTo}
+                onChange={e => setDateTo(e.target.value)}
+                title="Sampai Tanggal"
+              />
             </div>
           </div>
         </div>

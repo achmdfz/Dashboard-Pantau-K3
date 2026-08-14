@@ -1,23 +1,15 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
-import { Plus, MapPin } from 'lucide-react';
+import { MapPin } from 'lucide-react';
 import TopHeader from '../components/layout/TopHeader';
 import CameraWall from '../components/dashboard/CameraWall';
 import ViolationFeed from '../components/dashboard/ViolationFeed';
 import AnalyticsChart from '../components/dashboard/AnalyticsChart';
 import CameraRecapTable from '../components/dashboard/CameraRecapTable';
-import AddCameraModal from '../components/dashboard/AddCameraModal';
 import MultiSelect from '../components/dashboard/MultiSelect';
 import useCameraLocations from '../hooks/useCameraLocations';
-import { useAuth } from '../context/AuthContext';
 
 export default function Dashboard() {
-  const { isAdmin } = useAuth();
-  const [showAddModal, setShowAddModal]   = useState(false);
-  // Bump this counter to force CameraWall to re-fetch after add/delete
-  const [wallKey, setWallKey]             = useState(0);
-  const refreshWall = useCallback(() => setWallKey(k => k + 1), []);
-  // Shared between the camera wall and the violation feed — one filter drives both,
-  // so they never show different areas at the same time.
+  const [wallKey] = useState(0);
   const [selectedLocations, setSelectedLocations] = useState(new Set());
   const locationOptions = useCameraLocations();
 
@@ -74,21 +66,6 @@ export default function Dashboard() {
                     allLabel="Semua Lokasi"
                     align="right"
                   />
-                  {/* Add Camera button — Admin only */}
-                  {isAdmin() && (
-                    <button
-                      id="add-camera-btn"
-                      onClick={() => setShowAddModal(true)}
-                      className="flex-shrink-0 flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold
-                                 bg-sky-500/10 border border-sky-500/30 text-sky-400
-                                 hover:bg-sky-500/20 hover:border-sky-500/50
-                                 transition-all duration-200 active:scale-95"
-                      title="Tambah kamera baru (Admin)"
-                    >
-                      <Plus className="w-3 h-3" />
-                      Kamera
-                    </button>
-                  )}
                 </div>
               </div>
               <div ref={wallColRef}>
@@ -134,14 +111,6 @@ export default function Dashboard() {
           </div>
         </section>
       </main>
-
-      {/* ── Add Camera Modal ── */}
-      {showAddModal && (
-        <AddCameraModal
-          onClose={() => setShowAddModal(false)}
-          onAdded={() => refreshWall()}
-        />
-      )}
     </div>
   );
 }

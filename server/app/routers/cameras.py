@@ -50,28 +50,34 @@ async def _get_or_create_local_camera(camera_id: str, db: AsyncSession) -> Camer
     either. Most real cameras only exist as rows in the legacy system, not
     the local DB, so the first time an admin configures rules/ROI for one
     we create a shell local row (seeded from the legacy camera's own
-    metadata) to hold that config."""
+    metadata) to hold that config.
+
+    If the legacy backend is unreachable OR doesn't list this camera_id
+    (e.g. it uses a different id format), we still create a minimal shell
+    so that ROI / rules can be persisted. This prevents the 404 cascade
+    that caused the frontend's last fallback to fail.
+    """
     cam = await db.get(Camera, camera_id)
     if cam is not None:
         return cam
 
+    # Try to seed the shell from legacy metadata (best-effort).
+    match: dict | None = None
     try:
         legacy_cams = await legacy_client.fetch_cameras()
+        match = next((c for c in legacy_cams if c["id"] == camera_id), None)
     except legacy_client.LegacyUnavailable:
-        legacy_cams = []
-    match = next((c for c in legacy_cams if c["id"] == camera_id), None)
-    if match is None:
-        raise HTTPException(status_code=404, detail="Kamera tidak ditemukan.")
+        pass
 
     cam = Camera(
-        id=match["id"],
-        name=match["name"],
-        location=match["location"],
-        rtsp=match.get("rtsp"),
+        id=camera_id,
+        name=match["name"] if match else camera_id,
+        location=match["location"] if match else "Unknown",
+        rtsp=match.get("rtsp") if match else None,
         status="online",
         fps=0,
         latency_ms=None,
-        required_classes=match["required_classes"],
+        required_classes=match["required_classes"] if match else [],
     )
     db.add(cam)
     await db.flush()

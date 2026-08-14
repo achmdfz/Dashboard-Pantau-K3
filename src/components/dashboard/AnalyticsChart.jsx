@@ -78,7 +78,31 @@ export default function AnalyticsChart() {
 
     fetchCounts.then((res) => {
       if (!mounted) return;
-      const formatted = res.map((item) => ({
+      
+      // Deduplicate & aggregate counts by canonical class_name so each APD class gets exactly 1 bar
+      const map = new Map();
+      for (const item of res) {
+        const canonical = item.class_name;
+        if (!map.has(canonical)) {
+          map.set(canonical, {
+            ...item,
+            class_name: canonical,
+            count: item.count || 0,
+            byLocation: item.byLocation ? { ...item.byLocation } : null,
+          });
+        } else {
+          const entry = map.get(canonical);
+          entry.count += (item.count || 0);
+          if (item.byLocation) {
+            entry.byLocation = entry.byLocation || {};
+            for (const [loc, count] of Object.entries(item.byLocation)) {
+              entry.byLocation[loc] = (entry.byLocation[loc] || 0) + count;
+            }
+          }
+        }
+      }
+
+      const formatted = [...map.values()].map((item) => ({
         ...item,
         label: CLASS_LABELS_ID[item.class_name] ?? item.class_name,
         shortLabel: (CLASS_LABELS_ID[item.class_name] ?? item.class_name)
