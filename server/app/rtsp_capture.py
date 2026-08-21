@@ -3,6 +3,9 @@ One-shot RTSP frame grab — used to seed a camera's ROI reference snapshot
 the moment it's added, so an admin doesn't have to wait for the first real
 violation before they can calibrate the ROI polygon.
 
+Also exposes a continuous MJPEG stream generator that wraps ffmpeg's stdout
+so the browser can render RTSP via a plain <img src> tag.
+
 Best-effort only: camera creation must never fail or hang because a stream
 is unreachable, so every failure mode here returns None rather than raising.
 """
@@ -10,8 +13,11 @@ is unreachable, so every failure mode here returns None rather than raising.
 import asyncio
 import logging
 import os
+import shutil
+import subprocess
+import time
 from pathlib import Path
-from typing import Optional
+from typing import Iterator, Optional
 
 import cv2
 
@@ -78,3 +84,95 @@ async def capture_reference_frame(rtsp_url: str, camera_id: str) -> Optional[str
         return None
 
     return f"/snapshots/{filename}"
+
+
+# ── Continuous MJPEG stream ────────────────────────────────────────────────────
+# We spawn ffmpeg with the mpjpeg muxer, which already frames each JPEG
+# with our boundary and writes a valid multipart/x-mixed-replace body to
+# stdout. We forward the bytes verbatim; the browser's <img> tag handles
+# the rest. Same-LAN deployment → low latency (≈200-500ms at 640px) with
+# zero new frontend deps.
+
+MJPEG_BOUNDARY = b"frame"
+_STREAM_WIDTH = "640"
+_STREAM_MAX_SECONDS = 300  # 5 min cap per request — prevents zombie subprocesses
+_FRAME_LOG_INTERVAL_SEC = 30.0
+
+
+class FFmpegMissingError(RuntimeError):
+    """Raised when the ffmpeg binary isn't on PATH. Caller turns this into 503."""
+
+
+def _ffmpeg_path() -> str:
+    path = shutil.which("ffmpeg")
+    if not path:
+        raise FFmpegMissingError("ffmpeg binary not found on server PATH")
+    return path
+
+
+def _iter_mjpeg_chunks(rtsp_url: str) -> Iterator[bytes]:
+    """Blocking generator: spawns ffmpeg with the mpjpeg muxer, which already
+    frames each JPEG with a multipart boundary. We just forward its stdout
+    chunks verbatim to the client. Ends when the stream stops, the client
+    disconnects (BrokenPipeError), or the 5-min safety cap fires."""
+    ffmpeg = _ffmpeg_path()
+    cmd = [
+        ffmpeg,
+        "-rtsp_transport", "tcp",
+        "-i", rtsp_url,
+        "-f", "mpjpeg",
+        "-q:v", "5",
+        "-vf", f"scale={_STREAM_WIDTH}:-1",
+        "-an",
+        "-boundary_tag", MJPEG_BOUNDARY.decode(),
+        "-",
+    ]
+    started = time.monotonic()
+    last_log = started
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        bufsize=0,
+    )
+    try:
+        while True:
+            if time.monotonic() - started > _STREAM_MAX_SECONDS:
+                logger.info(f"[rtsp_capture] Stream cap {_STREAM_MAX_SECONDS}s reached, killing ffmpeg")
+                break
+            chunk = proc.stdout.read(8192)
+            if not chunk:
+                # EOF: ffmpeg exited or was killed.
+                break
+            yield chunk
+            now = time.monotonic()
+            if now - last_log > _FRAME_LOG_INTERVAL_SEC:
+                logger.debug(f"[rtsp_capture] Stream {rtsp_url} alive after {int(now - started)}s")
+                last_log = now
+    finally:
+        if proc.poll() is None:
+            try:
+                proc.terminate()
+                proc.wait(timeout=2)
+            except Exception:
+                proc.kill()
+
+
+def is_ffmpeg_available() -> bool:
+    try:
+        _ffmpeg_path()
+        return True
+    except FFmpegMissingError:
+        return False
+
+
+def stream_frames(rtsp_url: str) -> Iterator[bytes]:
+    """Public entry point used by the /cameras/{id}/stream route. Wraps
+    _iter_mjpeg_chunks in a try/except so a broken pipe (client disconnect)
+    doesn't bubble up as a 500."""
+    if not rtsp_url or not rtsp_url.strip():
+        raise FFmpegMissingError("RTSP URL is empty")
+    try:
+        yield from _iter_mjpeg_chunks(rtsp_url)
+    except (BrokenPipeError, ConnectionResetError):
+        logger.info(f"[rtsp_capture] Client disconnected from stream {rtsp_url}")

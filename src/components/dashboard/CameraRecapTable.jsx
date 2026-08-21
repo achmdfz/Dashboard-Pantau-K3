@@ -1,7 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { TrendingUp, ChevronRight } from 'lucide-react';
 import { getCameraRecap } from '../../services/api';
+import { dataEvents, EVENTS } from '../../services/dataEvents';
 
 function StatusDot({ status }) {
   if (status === 'violation') return <span className="dot-violation" />;
@@ -14,20 +15,18 @@ export default function CameraRecapTable() {
   const [loading, setLoading] = useState(true);
   const navigate = useNavigate();
 
-  useEffect(() => {
-    let mounted = true;
-    getCameraRecap().then((data) => {
-      if (mounted) {
-        setCameras(data ?? []);
-        setLoading(false);
-      }
-    });
-    const interval = setInterval(async () => {
-      const data = await getCameraRecap();
-      if (mounted && data) setCameras(data);
-    }, 15000);
-    return () => { mounted = false; clearInterval(interval); };
+  const fetchRecap = useCallback(async () => {
+    const data = await getCameraRecap();
+    if (data) setCameras(data);
+    setLoading(false);
   }, []);
+
+  useEffect(() => {
+    fetchRecap();
+    const interval = setInterval(fetchRecap, 15000);
+    const unsub = dataEvents.on(EVENTS.CAMERAS_CHANGED, fetchRecap);
+    return () => { clearInterval(interval); unsub(); };
+  }, [fetchRecap]);
 
   const sorted = [...cameras].sort((a, b) => b.total_violations - a.total_violations);
 

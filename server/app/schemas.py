@@ -55,6 +55,17 @@ class CameraRoiUpdate(BaseModel):
         return self
 
 
+class ToggleAIPayload(BaseModel):
+    is_active: bool
+
+
+class SchedulePayload(BaseModel):
+    enabled: bool
+    start_time: str   # "HH:MM"
+    end_time: str     # "HH:MM"
+    days: list[str]   # ["mon", "tue", ...]
+
+
 class CameraOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -71,6 +82,8 @@ class CameraOut(BaseModel):
     roi_frame_width: Optional[int] = None
     roi_frame_height: Optional[int] = None
     reference_snapshot: Optional[str] = None
+    is_ai_active: bool = True
+    ai_schedule: Optional[dict] = None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -87,7 +100,7 @@ class ViolationOut(BaseModel):
     timestamp: datetime.datetime
     missing_apd: list[str]
     snapshot_path: Optional[str]
-    confidence: float
+    confidence: Optional[float]
 
 
 class ViolationListOut(BaseModel):

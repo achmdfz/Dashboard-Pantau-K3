@@ -1,14 +1,13 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { MapPin, RotateCcw, Undo2, Save, RefreshCw, Check, ImageOff, BoxSelect } from 'lucide-react';
-import { getViolations, fetchSnapshotBlob, updateCameraRoi, resolveSnapshotUrl } from '../../services/api';
+import { MapPin, RotateCcw, Undo2, Save, RefreshCw, Check, ImageOff, BoxSelect, Trash2 } from 'lucide-react';
+import { getViolations, fetchSnapshotBlob, updateCameraRoi, resolveSnapshotUrl, deleteCameraRoi } from '../../services/api';
 
 const DEFAULT_FRAME_WIDTH = 1920;
 const DEFAULT_FRAME_HEIGHT = 1080;
 
 /**
- * Diagonal Rectangle ROI editor — draws a 2-corner diagonal rectangle over a
- * reference snapshot so users only need 2 clicks: (x1, y1) top-left and (x2, y2)
- * bottom-right. Converts into 4 rectangle corners for backend/ML compatibility.
+ * Quadrilateral ROI editor — lets the user click 3 or 4 free corners on a
+ * reference snapshot. Backend requires ≥3 points to enable ROI.
  */
 export default function RoiEditor({ camera, onSaved }) {
   const containerRef = useRef(null);
@@ -20,11 +19,13 @@ export default function RoiEditor({ camera, onSaved }) {
   const [naturalSize, setNaturalSize] = useState({ width: DEFAULT_FRAME_WIDTH, height: DEFAULT_FRAME_HEIGHT });
   const [displaySize, setDisplaySize] = useState({ width: 0, height: 0 });
 
-  const [points, setPoints] = useState([]); // Array of up to 2 display-space [x, y] points
+  const [points, setPoints] = useState([]); // Array of 3-4 display-space [x, y] corners (free quad)
   const [isActive, setIsActive] = useState(camera.roi_enabled ?? false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [clearing, setClearing] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -32,7 +33,7 @@ export default function RoiEditor({ camera, onSaved }) {
     setImgLoading(true);
 
     (async () => {
-      // 1. Prioritas Utama: Snapshot Kalibrasi AI dari snapshot_url
+      // 1. Prioritas utama: snapshot kalibrasi AI dari backend snapshot_url.
       if (camera.snapshot_url) {
         const resolved = resolveSnapshotUrl(camera.snapshot_url);
         setRefImage(resolved);
@@ -41,7 +42,15 @@ export default function RoiEditor({ camera, onSaved }) {
         return;
       }
 
-      // 2. Fallback 1: last_violation_image jika disuplai langsung
+      // 2. Fallback: Live Snapshot dari Local Stream Proxy jika RTSP aktif
+      if (camera.rtsp) {
+        setRefImage(`http://localhost:8080/snapshot/${encodeURIComponent(camera.id)}`);
+        setRefSource('snapshot');
+        setImgLoading(false);
+        return;
+      }
+
+      // 3. Fallback: last_violation_image jika disuplai langsung
       if (camera.last_violation_image) {
         setRefImage(camera.last_violation_image);
         setRefSource('violation');
@@ -49,7 +58,7 @@ export default function RoiEditor({ camera, onSaved }) {
         return;
       }
 
-      // 3. Fallback 2: Pelanggaran terbaru dari API
+      // 4. Fallback: Pelanggaran terbaru dari API
       const res = await getViolations({ camera_id: camera.id, limit: 1 });
       const latest = (res?.items ?? res ?? [])[0];
       if (!mounted) return;
@@ -69,24 +78,12 @@ export default function RoiEditor({ camera, onSaved }) {
     return () => { mounted = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [camera.id, camera.snapshot_url, camera.last_violation_image]);
 
-  // Seed existing ROI (extract min/max corners if 4 points exist)
+  // Seed existing ROI: project every saved vertex 1:1 into display space.
   useEffect(() => {
     if (!displaySize.width || !naturalSize.width || !camera.roi_points?.length) return;
     const scaleX = displaySize.width / naturalSize.width;
     const scaleY = displaySize.height / naturalSize.height;
-
-    const xs = camera.roi_points.map(p => p[0]);
-    const ys = camera.roi_points.map(p => p[1]);
-    const minX = Math.min(...xs) * scaleX;
-    const maxX = Math.max(...xs) * scaleX;
-    const minY = Math.min(...ys) * scaleY;
-    const maxY = Math.max(...ys) * scaleY;
-
-    if (minX !== maxX && minY !== maxY) {
-      setPoints([[minX, minY], [maxX, maxY]]);
-    } else {
-      setPoints(camera.roi_points.slice(0, 2).map(([x, y]) => [x * scaleX, y * scaleY]));
-    }
+    setPoints(camera.roi_points.slice(0, 4).map(([x, y]) => [x * scaleX, y * scaleY]));
   }, [displaySize.width, displaySize.height, naturalSize.width, naturalSize.height]);
 
   const handleImgLoad = () => {
@@ -102,57 +99,57 @@ export default function RoiEditor({ camera, onSaved }) {
     const y = Math.round(e.clientY - rect.top);
     
     setPoints((prev) => {
-      if (prev.length >= 2) return [[x, y]]; // Reset and start new rectangle
+      if (prev.length >= 4) return [[x, y]]; // Restart quad after 4 corners placed
       return [...prev, [x, y]];
     });
     setSaved(false);
   }, []);
 
   const undoLast = () => setPoints((prev) => prev.slice(0, -1));
-  const reset = () => { setPoints([]); setSaved(false); };
+  const reset = () => { setPoints([]); setSaved(false); setConfirmClear(false); };
 
-  // Calculate rectangle bounds
-  let rectBounds = null;
-  if (points.length === 2) {
-    const x1 = Math.min(points[0][0], points[1][0]);
-    const x2 = Math.max(points[0][0], points[1][0]);
-    const y1 = Math.min(points[0][1], points[1][1]);
-    const y2 = Math.max(points[0][1], points[1][1]);
-    rectBounds = { x: x1, y: y1, w: x2 - x1, h: y2 - y1, x1, y1, x2, y2 };
-  }
+  // Has existing ROI from database (not just currently drawn)
+  const hasExistingRoi = camera.roi_points?.length > 0 || camera.roi_enabled;
+
+  const handleClearRoi = async () => {
+    if (!confirmClear) { setConfirmClear(true); return; }
+    setClearing(true);
+    const result = await deleteCameraRoi(camera.id);
+    setClearing(false);
+    setConfirmClear(false);
+    if (result) {
+      setPoints([]);
+      setIsActive(false);
+      setSaved(false);
+      onSaved?.({ roi_points: [], roi_enabled: false });
+    }
+  };
+
+  // Polygon validity: backend requires ≥3 points to enable ROI.
+  const hasMinPoints = points.length >= 3;
 
   // Native coordinates for ML communication display
-  let nativeDiagText = null;
-  if (rectBounds && displaySize.width && displaySize.height) {
+  let nativePointsText = null;
+  if (hasMinPoints && displaySize.width && displaySize.height) {
     const scaleX = naturalSize.width / displaySize.width;
     const scaleY = naturalSize.height / displaySize.height;
-    const nx1 = Math.round(rectBounds.x1 * scaleX);
-    const ny1 = Math.round(rectBounds.y1 * scaleY);
-    const nx2 = Math.round(rectBounds.x2 * scaleX);
-    const ny2 = Math.round(rectBounds.y2 * scaleY);
-    nativeDiagText = `[(${nx1}, ${ny1}), (${nx2}, ${ny2})]`;
+    const np = points.map(([x, y]) => `(${Math.round(x * scaleX)}, ${Math.round(y * scaleY)})`);
+    nativePointsText = `[${np.join(', ')}]`;
   }
 
   const handleSave = async () => {
-    if (!rectBounds) return;
+    if (!hasMinPoints) return;
     setSaving(true);
     setSaveError(false);
 
     const scaleX = displaySize.width ? naturalSize.width / displaySize.width : 1;
     const scaleY = displaySize.height ? naturalSize.height / displaySize.height : 1;
 
-    const nx1 = Math.round(rectBounds.x1 * scaleX);
-    const ny1 = Math.round(rectBounds.y1 * scaleY);
-    const nx2 = Math.round(rectBounds.x2 * scaleX);
-    const ny2 = Math.round(rectBounds.y2 * scaleY);
-
-    // 4 corner points of rectangle for backend / ML compatibility
-    const roiPoints = [
-      [nx1, ny1],
-      [nx2, ny1],
-      [nx2, ny2],
-      [nx1, ny2],
-    ];
+    // Send user's vertices verbatim — no rectangle derivation.
+    const roiPoints = points.map(([x, y]) => [
+      Math.round(x * scaleX),
+      Math.round(y * scaleY),
+    ]);
 
     const result = await updateCameraRoi(camera.id, {
       roiEnabled: isActive,
@@ -175,11 +172,11 @@ export default function RoiEditor({ camera, onSaved }) {
     <div className="glass-card p-4">
       <div className="section-header mb-1">
         <MapPin className="w-3.5 h-3.5 text-amber-400" />
-        ROI Kawasan Berbahaya (Persegi)
+        ROI Kawasan Berbahaya
         <span className="badge-warning text-[9px] ml-1">Manager</span>
       </div>
       <p className="text-[10px] text-slate-500 mb-3">
-        Klik <strong>2 titik diagonal</strong> pada gambar (Sudut Kiri-Atas & Kanan-Bawah) untuk membuat area ROI persegi panjang.
+        Klik <strong>3 atau 4 titik</strong> pada gambar untuk menggambar area ROI segi empat bebas (tidak harus persegi).
       </p>
 
       {/* Active toggle */}
@@ -243,44 +240,46 @@ export default function RoiEditor({ camera, onSaved }) {
 
         {/* SVG Drawing Layer */}
         <svg className="absolute inset-0 w-full h-full pointer-events-none">
-          {/* Render first click point */}
-          {points.length === 1 && (
-            <circle cx={points[0][0]} cy={points[0][1]} r="5" fill="#FBBF24" stroke="#0B0F19" strokeWidth="2" />
+          {/* Render in-progress / completed polygon */}
+          {points.length >= 2 && (
+            <polygon
+              points={points.map(([x, y]) => `${x},${y}`).join(' ')}
+              fill="rgba(251,191,36,0.25)"
+              stroke="#FBBF24"
+              strokeWidth="2"
+              strokeDasharray="4 2"
+            />
           )}
-
-          {/* Render Completed Rectangle */}
-          {rectBounds && (
-            <g>
-              <rect
-                x={rectBounds.x}
-                y={rectBounds.y}
-                width={rectBounds.w}
-                height={rectBounds.h}
-                fill="rgba(251,191,36,0.25)"
-                stroke="#FBBF24"
-                strokeWidth="2"
-                strokeDasharray="4 2"
-              />
-              <circle cx={rectBounds.x1} cy={rectBounds.y1} r="5" fill="#FBBF24" stroke="#0B0F19" strokeWidth="1.5" />
-              <circle cx={rectBounds.x2} cy={rectBounds.y2} r="5" fill="#FBBF24" stroke="#0B0F19" strokeWidth="1.5" />
-            </g>
-          )}
+          {/* Per-vertex markers */}
+          {points.map(([x, y], i) => (
+            <circle
+              key={i}
+              cx={x}
+              cy={y}
+              r="5"
+              fill="#FBBF24"
+              stroke="#0B0F19"
+              strokeWidth={points.length === 1 && i === 0 ? 2 : 1.5}
+            />
+          ))}
         </svg>
 
         {/* Instruction Badge inside canvas */}
         <div className="absolute bottom-2 right-2 px-2 py-1 rounded bg-black/75 backdrop-blur-md text-[10px] text-amber-400 font-mono flex items-center gap-1.5 pointer-events-none">
           <BoxSelect className="w-3 h-3 text-amber-400" />
-          {points.length === 0 && 'Klik titik 1 (Sudut Kiri-Atas)'}
-          {points.length === 1 && 'Klik titik 2 (Sudut Kanan-Bawah)'}
-          {points.length === 2 && 'Persegi Selesai (Klik lagi untuk atur ulang)'}
+          {points.length === 0 && 'Klik titik 1 (sudut pertama)'}
+          {points.length === 1 && 'Klik titik 2'}
+          {points.length === 2 && 'Klik titik 3 — atau Simpan'}
+          {points.length === 3 && 'Klik titik 4 — atau Simpan'}
+          {points.length === 4 && 'Selesai — klik lagi untuk ulang'}
         </div>
       </div>
 
       {/* Coordinate & ML Communication Info */}
-      {nativeDiagText && (
+      {nativePointsText && (
         <div className="mt-2.5 p-2 rounded bg-slate-900/90 border border-slate-800 flex items-center justify-between text-[11px] font-mono">
-          <span className="text-slate-400">Koordinat Diagonal ML:</span>
-          <span className="text-sky-400 font-bold">{nativeDiagText}</span>
+          <span className="text-slate-400">Koordinat Polygon ML:</span>
+          <span className="text-sky-400 font-bold">{nativePointsText}</span>
         </div>
       )}
 
@@ -301,13 +300,56 @@ export default function RoiEditor({ camera, onSaved }) {
           <RotateCcw className="w-3.5 h-3.5" /> Reset
         </button>
         <span className="text-[10px] text-slate-500 ml-auto font-mono">
-          {points.length}/2 titik diagonal
+          {points.length}/4 titik
         </span>
       </div>
 
+      {/* Hapus ROI — destructive action with confirmation */}
+      {hasExistingRoi && (
+        <div className={`p-2.5 rounded-lg border transition-all duration-300 mt-2
+                         ${confirmClear
+                           ? 'border-rose-500/50 bg-rose-500/8'
+                           : 'dark:border-slate-800 border-slate-200 bg-transparent'}`}>
+          {confirmClear && (
+            <div className="flex items-start gap-2 mb-2">
+              <Trash2 className="w-3.5 h-3.5 text-rose-400 flex-shrink-0 mt-0.5" />
+              <p className="text-[10px] text-rose-400 leading-relaxed">
+                ROI akan dihapus permanen. Deteksi pelanggaran akan berlaku di <strong>seluruh frame</strong> kamera.
+              </p>
+            </div>
+          )}
+          <div className="flex items-center gap-2">
+            <button
+              onClick={handleClearRoi}
+              disabled={clearing}
+              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-semibold transition-all duration-200 active:scale-95
+                         ${confirmClear
+                           ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                           : 'dark:bg-slate-800/50 bg-slate-100 dark:text-slate-500 text-slate-500 dark:hover:bg-rose-900/30 hover:bg-rose-50 dark:hover:text-rose-400 hover:text-rose-600 border dark:border-slate-700 border-slate-200'}`}
+            >
+              {clearing ? (
+                <><RefreshCw className="w-3 h-3 animate-spin" />Menghapus...</>
+              ) : confirmClear ? (
+                <><Trash2 className="w-3 h-3" />Konfirmasi Hapus ROI</>
+              ) : (
+                <><Trash2 className="w-3 h-3" />Hapus ROI</>
+              )}
+            </button>
+            {confirmClear && (
+              <button
+                onClick={() => setConfirmClear(false)}
+                className="text-[10px] dark:text-slate-500 text-slate-500 hover:text-slate-300 underline transition-colors px-2 py-1.5"
+              >
+                Batal
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       <button
         onClick={handleSave}
-        disabled={!rectBounds || saving}
+        disabled={!hasMinPoints || saving}
         className={`w-full flex items-center justify-center gap-2 py-2 mt-2 rounded-lg
                      font-semibold text-sm transition-all duration-200 disabled:opacity-40
                      ${saved ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-400'
@@ -323,7 +365,7 @@ export default function RoiEditor({ camera, onSaved }) {
         ) : (
           <Save className="w-3.5 h-3.5" />
         )}
-        {saving ? 'Menyimpan...' : saved ? 'ROI Tersimpan!' : saveError ? 'Gagal menyimpan — coba lagi' : 'Simpan ROI Persegi'}
+        {saving ? 'Menyimpan...' : saved ? 'ROI Tersimpan!' : saveError ? 'Gagal menyimpan — coba lagi' : 'Simpan ROI'}
       </button>
     </div>
   );

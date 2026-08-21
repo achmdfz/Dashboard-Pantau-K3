@@ -103,7 +103,7 @@ export default function TopHeader() {
                            : 'dark:bg-slate-800/80 bg-slate-100 dark:border-slate-700 border-slate-300 dark:text-slate-300 text-slate-700'}`}>
           <Activity className={`w-3.5 h-3.5 ${isHighLatency ? 'text-amber-400' : 'text-sky-400'}`} />
           <span>Jetson:</span>
-          <span className={`font-semibold ${isHighLatency ? 'text-amber-300' : 'text-sky-300'}`}>
+          <span className={`font-semibold ${isHighLatency ? 'dark:text-amber-300 text-amber-600' : 'dark:text-sky-300 text-sky-600'}`}>
             {typeof latency === 'number' ? `${latency} ms` : latency}
           </span>
         </div>
@@ -139,7 +139,7 @@ export default function TopHeader() {
             <button
               id="user-profile-btn"
               onClick={() => setMenuOpen(o => !o)}
-              className="flex items-center gap-2 p-1 rounded-lg hover:bg-slate-800/40 transition-colors"
+              className="flex items-center gap-2 p-1 rounded-lg dark:hover:bg-slate-800/40 hover:bg-slate-100 transition-colors"
             >
               <div className="w-7 h-7 rounded-full bg-sky-500/20 border border-sky-500/40
                               flex items-center justify-center text-xs font-bold text-sky-400">
@@ -153,7 +153,7 @@ export default function TopHeader() {
             </button>
 
             {menuOpen && (
-              <div className="absolute right-0 mt-2 w-48 glass-card p-1 shadow-2xl z-50 animate-fade-in border border-slate-800">
+              <div className="absolute right-0 mt-2 w-48 glass-card p-1 shadow-2xl z-50 animate-fade-in">
                 <div className="px-3 py-2 border-b dark:border-slate-800 border-slate-200">
                   <p className="text-xs font-bold dark:text-slate-200 text-slate-800">{user.name}</p>
                   <p className="text-[10px] text-slate-400 capitalize">{user.role} Account</p>

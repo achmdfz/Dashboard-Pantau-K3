@@ -48,6 +48,11 @@ class Camera(Base):
     # ever fired. Same '/snapshots/...' path shape as Violation.snapshot_path.
     reference_snapshot: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
+    # AI inference toggle — True = YOLO running on Jetson, False = paused (GPU idle)
+    is_ai_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # Operating schedule JSON: {enabled, start_time, end_time, days[]}
+    ai_schedule: Mapped[Optional[Any]] = mapped_column(JSONB, nullable=True)
+
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
+import { dataEvents, EVENTS } from '../../services/dataEvents';
 import { useNavigate } from 'react-router-dom';
 import { Maximize2, Wifi, WifiOff, AlertTriangle, CheckCircle } from 'lucide-react';
-import { getCameras } from '../../services/api';
+import { getCameras, getCameraStreamUrl } from '../../services/api';
 
 function StatusBadge({ status }) {
   if (status === 'violation') return (
@@ -23,7 +24,9 @@ function StatusBadge({ status }) {
 
 function CameraCard({ camera, maxWidth }) {
   const navigate = useNavigate();
+  const [streamError, setStreamError] = useState(false);
   const isOffline = camera.status === 'offline';
+  const hasStream = Boolean(camera.rtsp && !isOffline && !streamError);
 
   return (
     <div
@@ -34,12 +37,30 @@ function CameraCard({ camera, maxWidth }) {
                  transition-all duration-300 group"
       style={{ aspectRatio: '16/9', minHeight: '225px', flex: '1 1 360px', maxWidth }}
     >
-      {/* ── Video area (always dark — simulates real CCTV feed) ── */}
+      {/* ── Video area ── */}
       {isOffline ? (
         <div className="camera-placeholder">
           <WifiOff className="w-8 h-8 text-slate-700" />
           <span className="text-xs text-slate-600 font-medium">NO SIGNAL</span>
         </div>
+      ) : hasStream ? (
+        <>
+          <img
+            key={camera.rtsp}
+            src={getCameraStreamUrl(camera.id)}
+            alt={camera.name}
+            onError={() => setStreamError(true)}
+            className="absolute inset-0 w-full h-full object-cover bg-black"
+          />
+          {/* Subtle scanline overlay for CCTV aesthetic */}
+          <div className="absolute inset-0 opacity-20 pointer-events-none" style={{
+            background: 'repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,163,224,0.03) 2px,rgba(0,163,224,0.03) 4px)',
+          }} />
+          {/* Violation border flash */}
+          {camera.status === 'violation' && (
+            <div className="absolute inset-0 border-2 border-rose-500/60 rounded-xl animate-pulse pointer-events-none" />
+          )}
+        </>
       ) : (
         <div className="absolute inset-0 bg-[#0B0F19] flex items-center justify-center overflow-hidden">
           {/* Scanline overlay */}
@@ -123,7 +144,8 @@ export default function CameraWall({ locations } = {}) {
   useEffect(() => {
     fetchCameras();
     const interval = setInterval(fetchCameras, 15000);
-    return () => clearInterval(interval);
+    const unsub = dataEvents.on(EVENTS.CAMERAS_CHANGED, fetchCameras);
+    return () => { clearInterval(interval); unsub(); };
   }, [fetchCameras]);
 
   if (loading) {

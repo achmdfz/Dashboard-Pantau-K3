@@ -1,4 +1,5 @@
 import { createContext, useContext, useState } from 'react';
+import { API_BASE_URL } from '../config';
 
 export const ROLES = {
   ADMIN: 'admin',
@@ -14,23 +15,41 @@ export const ROLE_LABELS = {
 
 const AuthContext = createContext(null);
 
-const BASE_URL = 'http://192.168.2.115:8000';
+function sessionUserFromToken(token) {
+  if (!token || typeof token !== 'string') return null;
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=');
+    const payload = JSON.parse(atob(padded));
+    if (!payload.sub || (payload.exp && payload.exp * 1000 <= Date.now())) return null;
 
-/**
- * Credential registry — fallback when backend is unreachable.
- * In production the backend's /auth/login is the source of truth.
- */
-const CREDENTIAL_MAP = {
-  admin:    { password: 'PLN@Admin2024',  id: 1, name: 'Administrator',  role: ROLES.ADMIN,    avatar: 'A' },
-  k3spv:    { password: 'PLN@K3spv2024', id: 2, name: 'K3 Supervisor',   role: ROLES.MANAGER,  avatar: 'K' },
-  operator: { password: 'PLN@Ops2024',   id: 3, name: 'Operator',        role: ROLES.OPERATOR, avatar: 'O' },
-};
+    const role = Object.values(ROLES).includes(payload.role) ? payload.role : ROLES.OPERATOR;
+    const username = String(payload.sub);
+    return {
+      username,
+      name: username,
+      role,
+      avatar: username[0]?.toUpperCase() ?? 'U',
+    };
+  } catch {
+    return null;
+  }
+}
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => {
     try {
-      const stored = localStorage.getItem('pln_apd_user');
-      return stored ? JSON.parse(stored) : null;
+      const token = localStorage.getItem('pln_apd_token');
+      const sessionUser = sessionUserFromToken(token);
+      if (!sessionUser) {
+        localStorage.removeItem('pln_apd_token');
+        localStorage.removeItem('pln_apd_user');
+        return null;
+      }
+      localStorage.setItem('pln_apd_user', JSON.stringify(sessionUser));
+      return sessionUser;
     } catch {
       return null;
     }
@@ -38,8 +57,7 @@ export function AuthProvider({ children }) {
 
   /**
    * Login with username + password.
-   * 1. Tries the real FastAPI backend (POST /auth/login).
-   * 2. Falls back to the local CREDENTIAL_MAP if backend is unreachable.
+   * Authenticates against the backend (POST /api/v1/login).
    * Returns { ok: true } on success or { ok: false, message: '...' } on failure.
    */
   const login = async (username, password) => {
@@ -47,22 +65,26 @@ export function AuthProvider({ children }) {
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 3500);
-      const res = await fetch(`${BASE_URL}/auth/login`, {
+      // Backend uses OAuth2PasswordRequestForm — form-urlencoded, not JSON.
+      const body = new URLSearchParams({
+        username: username.trim().toLowerCase(),
+        password,
+      }).toString();
+      const res = await fetch(`${API_BASE_URL}/api/v1/login`, {
         method: 'POST',
         signal: controller.signal,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: username.trim().toLowerCase(), password }),
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body,
       });
       clearTimeout(timer);
 
       if (res.ok) {
         const data = await res.json();
-        // Store JWT for authenticated API calls (snapshots, etc.)
+        const sessionUser = sessionUserFromToken(data.access_token);
+        if (!sessionUser) {
+          return { ok: false, message: 'Backend mengembalikan token login yang tidak valid.' };
+        }
         localStorage.setItem('pln_apd_token', data.access_token);
-        const sessionUser = {
-          ...data.user,
-          avatar: data.user.name?.[0]?.toUpperCase() ?? 'U',
-        };
         setUser(sessionUser);
         localStorage.setItem('pln_apd_user', JSON.stringify(sessionUser));
         return { ok: true };
@@ -71,23 +93,13 @@ export function AuthProvider({ children }) {
       if (res.status === 401) {
         return { ok: false, message: 'Username atau kata sandi salah.' };
       }
-      // Other HTTP error — fall through to local fallback
-    } catch {
-      // Backend unreachable — fall through to local fallback
+      return { ok: false, message: `Login gagal (server mengembalikan ${res.status}).` };
+    } catch (error) {
+      const unavailable = error?.name === 'AbortError'
+        ? 'Koneksi ke backend habis waktu.'
+        : 'Backend tidak dapat dihubungi.';
+      return { ok: false, message: unavailable };
     }
-
-    // ── 2. Local credential fallback (demo / offline mode) ───────────────
-    const record = CREDENTIAL_MAP[username.toLowerCase().trim()];
-    if (!record) return { ok: false, message: 'Username tidak ditemukan.' };
-    if (record.password !== password) return { ok: false, message: 'Kata sandi salah.' };
-
-    const { password: _, ...userData } = record;
-    const sessionUser = { ...userData, username: username.toLowerCase().trim() };
-    setUser(sessionUser);
-    localStorage.setItem('pln_apd_user', JSON.stringify(sessionUser));
-    // No real token available in fallback mode
-    localStorage.removeItem('pln_apd_token');
-    return { ok: true };
   };
 
   const logout = () => {

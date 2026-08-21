@@ -28,6 +28,10 @@ snapshots/
 # Node / Frontend
 node_modules/
 dist/
+*.timestamp-*
+
+# AI assistant configs
+.claude/
 
 # IDE
 .idea/

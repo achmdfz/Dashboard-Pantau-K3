@@ -7,9 +7,11 @@ PATCH /cameras/:id     (admin)
 DELETE /cameras/:id    (admin)
 PUT  /cameras/:id/rules  (admin | manager)
 PUT  /cameras/:id/roi    (admin | manager)
+GET  /cameras/:id/stream (any authenticated)
 """
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,7 +19,10 @@ from app import legacy_client, rtsp_capture
 from app.auth import audit, get_current_user, require_admin, require_manager
 from app.db import get_db
 from app.models import Camera, User
-from app.schemas import CameraCreate, CameraOut, CameraRoiUpdate, CameraRulesUpdate, CameraUpdate
+from app.schemas import (
+    CameraCreate, CameraOut, CameraRoiUpdate, CameraRulesUpdate, CameraUpdate,
+    ToggleAIPayload, SchedulePayload,
+)
 
 router = APIRouter(prefix="/cameras", tags=["cameras"])
 
@@ -37,6 +42,8 @@ def _to_out(cam: Camera) -> CameraOut:
         roi_frame_width=cam.roi_frame_width,
         roi_frame_height=cam.roi_frame_height,
         reference_snapshot=cam.reference_snapshot,
+        is_ai_active=cam.is_ai_active,
+        ai_schedule=cam.ai_schedule,
     )
 
 
@@ -87,7 +94,7 @@ async def _get_or_create_local_camera(camera_id: str, db: AsyncSession) -> Camer
 _LOCAL_OVERRIDE_FIELDS = (
     "name", "location", "rtsp", "required_classes",
     "roi_polygon", "roi_active", "roi_frame_width", "roi_frame_height",
-    "reference_snapshot",
+    "reference_snapshot", "is_ai_active", "ai_schedule",
 )
 
 
@@ -265,7 +272,9 @@ async def update_camera_roi(
     cam = await _get_or_create_local_camera(camera_id, db)
 
     cam.roi_polygon = payload.roi_polygon
-    cam.roi_active = payload.roi_active
+    # Auto-activate when a valid polygon (>=3 points) is supplied; honour explicit False override.
+    polygon_valid = isinstance(payload.roi_polygon, list) and len(payload.roi_polygon) >= 3
+    cam.roi_active = bool(payload.roi_active) or polygon_valid
     cam.roi_frame_width = payload.frame_width
     cam.roi_frame_height = payload.frame_height
     await audit(
@@ -281,3 +290,117 @@ async def update_camera_roi(
         "frame_width": payload.frame_width,
         "frame_height": payload.frame_height,
     }
+
+
+# ── PUT /cameras/:id/ai-status ────────────────────────────────────────────────
+
+@router.put("/{camera_id}/ai-status", response_model=dict)
+async def toggle_ai_status(
+    camera_id: str,
+    payload: ToggleAIPayload,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_manager),
+):
+    cam = await _get_or_create_local_camera(camera_id, db)
+
+    cam.is_ai_active = payload.is_active
+    await audit(
+        db, current_user, "ai.toggle",
+        target=camera_id,
+        details={"is_active": payload.is_active},
+    )
+    await db.commit()
+    return {"camera_id": camera_id, "is_ai_active": payload.is_active}
+
+
+# ── PUT /cameras/:id/schedule ─────────────────────────────────────────────────
+
+@router.put("/{camera_id}/schedule", response_model=dict)
+async def update_schedule(
+    camera_id: str,
+    payload: SchedulePayload,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_manager),
+):
+    cam = await _get_or_create_local_camera(camera_id, db)
+
+    cam.ai_schedule = payload.model_dump()
+    await audit(
+        db, current_user, "schedule.update",
+        target=camera_id,
+        details=payload.model_dump(),
+    )
+    await db.commit()
+    return {"camera_id": camera_id, "schedule": payload.model_dump()}
+
+
+# ── DELETE /cameras/:id/roi ───────────────────────────────────────────────────
+
+@router.delete("/{camera_id}/roi", response_model=dict)
+async def delete_camera_roi(
+    camera_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_manager),
+):
+    cam = await _get_or_create_local_camera(camera_id, db)
+
+    cam.roi_polygon = None
+    cam.roi_active = False
+    cam.roi_frame_width = None
+    cam.roi_frame_height = None
+    await audit(
+        db, current_user, "roi.delete",
+        target=camera_id,
+    )
+    await db.commit()
+    return {"camera_id": camera_id, "roi_active": False, "roi_polygon": None}
+
+
+# ── GET /cameras/:id/stream ───────────────────────────────────────────────────
+
+@router.get("/{camera_id}/stream")
+async def stream_camera(
+    camera_id: str,
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    """Stream the camera's RTSP feed as multipart MJPEG so a browser can
+    render it via <img src>. Resolves the RTSP URL the same way GET /:id
+    does (legacy first, then local override) so admin RTSP edits via the
+    legacy PUT are honored immediately on the next refresh."""
+    if not rtsp_capture.is_ffmpeg_available():
+        raise HTTPException(
+            status_code=503,
+            detail="Server ffmpeg binary not found; cannot transcode RTSP.",
+        )
+
+    rtsp_url: str | None = None
+    try:
+        cams = await legacy_client.fetch_cameras()
+        match = next((c for c in cams if c["id"] == camera_id), None)
+        if match is not None:
+            local = await db.get(Camera, camera_id)
+            merged = _merge_local_override(match, local)
+            rtsp_url = merged.get("rtsp")
+    except legacy_client.LegacyUnavailable:
+        pass
+
+    if not rtsp_url:
+        local = await db.get(Camera, camera_id)
+        if local is not None:
+            rtsp_url = local.rtsp
+
+    if not rtsp_url:
+        raise HTTPException(status_code=404, detail="Kamera tidak ditemukan atau belum ada RTSP URL.")
+    if not rtsp_url.strip().lower().startswith(("rtsp://", "rtsps://")):
+        raise HTTPException(status_code=400, detail="RTSP URL tidak valid.")
+
+    return StreamingResponse(
+        rtsp_capture.stream_frames(rtsp_url),
+        media_type=f"multipart/x-mixed-replace; boundary={rtsp_capture.MJPEG_BOUNDARY.decode()}",
+        headers={
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+            "Pragma": "no-cache",
+            "X-Accel-Buffering": "no",  # tell nginx (if any) not to buffer
+        },
+    )

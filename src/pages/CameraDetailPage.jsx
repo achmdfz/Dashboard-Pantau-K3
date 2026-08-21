@@ -1,15 +1,17 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft, Wifi, WifiOff, Settings, Save, X, Check, Plus, RefreshCw, Shield, Trash2, AlertTriangle, MapPin, Video,
 } from 'lucide-react';
 import TopHeader from '../components/layout/TopHeader';
 import RoiEditor from '../components/dashboard/RoiEditor';
+import AiScheduleControl from '../components/dashboard/AiScheduleControl';
 import ViolationFeed from '../components/dashboard/ViolationFeed';
 import useCameraLocations from '../hooks/useCameraLocations';
 import { useAuth, ROLES } from '../context/AuthContext';
-import { getCameraById, updateCamera, updateCameraRules, deleteCamera } from '../services/api';
+import { getCameraById, updateCamera, updateCameraRules, deleteCamera, getCameraStreamUrl } from '../services/api';
 import { EQUIPMENT_LABELS_ID, VIOLATION_CLASSES } from '../constants/masterClasses';
+import { dataEvents, EVENTS } from '../services/dataEvents';
 
 export default function CameraDetailPage() {
   const { id } = useParams();
@@ -19,6 +21,7 @@ export default function CameraDetailPage() {
 
   const [camera, setCamera] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [streamError, setStreamError] = useState(false);
 
   // Admin edit state
   const [editMode, setEditMode]       = useState(false);
@@ -34,6 +37,17 @@ export default function CameraDetailPage() {
   const [rulesSaved, setRulesSaved] = useState(false);
   const [showAddRule, setShowAddRule] = useState(false);
   const addRuleRef = useRef(null);
+
+  // Refetch camera from backend (true server state) and notify other components
+  const refreshCamera = useCallback(async () => {
+    const fresh = await getCameraById(id);
+    if (fresh) {
+      setCamera(fresh);
+      setEditFields({ id: fresh.id, name: fresh.name, location: fresh.location, rtsp: fresh.rtsp });
+      setActiveRules(new Set(fresh.required_classes ?? VIOLATION_CLASSES));
+    }
+    dataEvents.emit(EVENTS.CAMERAS_CHANGED, { cameraId: id });
+  }, [id]);
 
   useEffect(() => {
     if (!showAddRule) return;
@@ -56,8 +70,8 @@ export default function CameraDetailPage() {
 
   const handleSaveAdmin = async () => {
     setSaving(true);
-    const updated = await updateCamera(id, editFields);
-    setCamera(c => ({ ...c, ...updated }));
+    await updateCamera(id, editFields);
+    await refreshCamera();
     setSaving(false);
     setEditMode(false);
   };
@@ -66,12 +80,14 @@ export default function CameraDetailPage() {
     if (!confirmDelete) { setConfirmDelete(true); return; }
     setDeleting(true);
     await deleteCamera(id);
+    dataEvents.emit(EVENTS.CAMERAS_CHANGED);
     navigate('/', { replace: true });
   };
 
   const handleSaveRules = async () => {
     setRulesSaving(true);
     await updateCameraRules(id, [...activeRules]);
+    await refreshCamera();
     setRulesSaving(false);
     setRulesSaved(true);
     setTimeout(() => setRulesSaved(false), 2000);
@@ -179,7 +195,7 @@ export default function CameraDetailPage() {
               Stream Langsung
             </div>
             <div className="relative aspect-video bg-slate-900 mx-4 mb-4 rounded-lg overflow-hidden">
-              {isOffline ? (
+              {isOffline || streamError || !camera.rtsp ? (
                 <div className="camera-placeholder">
                   <WifiOff className="w-12 h-12 text-slate-700" />
                   <span className="text-sm text-slate-600 font-medium">KAMERA OFFLINE</span>
@@ -187,17 +203,19 @@ export default function CameraDetailPage() {
                 </div>
               ) : (
                 <>
-                  {/* video element — attach HLS/WebRTC in production */}
-                  {/* <video ref={videoRef} autoPlay muted playsInline className="w-full h-full object-cover" /> */}
-                  <div className="absolute inset-0 bg-slate-900 flex items-center justify-center"
-                       style={{
-                         background: `repeating-linear-gradient(-45deg,#0F172A,#0F172A 10px,#0B0F19 10px,#0B0F19 20px)`,
-                       }}>
-                    <div className="text-center opacity-25">
-                      <Wifi className="w-14 h-14 text-sky-400 mx-auto mb-2" />
-                      <p className="text-xs text-sky-400 font-mono">{camera.rtsp}</p>
-                    </div>
-                  </div>
+                  {/* Live MJPEG stream. The server endpoint pulls RTSP via
+                      ffmpeg and returns multipart/x-mixed-replace frames;
+                      the <img> tag reloads on each boundary, yielding
+                      ~30fps with no JS dep. On error (404/409/503), we
+                      flip `streamError` so the offline placeholder shows. */}
+                  <img
+                    key={camera.rtsp /* force remount when URL changes */}
+                    src={getCameraStreamUrl(camera.id)}
+                    alt="Live stream"
+                    onError={() => setStreamError(true)}
+                    onLoad={() => setStreamError(false)}
+                    className="absolute inset-0 w-full h-full object-contain bg-black"
+                  />
 
                   {/* Status overlay */}
                   <div className="feed-overlay">
@@ -391,98 +409,116 @@ export default function CameraDetailPage() {
               </div>
             )}
 
-            {/* ── MANAGER SECTION: APD Rules ── */}
+            {/* ── MANAGER SECTION: AI Controls & APD Rules ── */}
             {isManager() && (
-              <div className="glass-card p-4">
-                <div className="section-header mb-3">
-                  <Shield className="w-3.5 h-3.5 text-amber-400" />
-                  Aturan APD Wajib
-                  <span className="badge-warning text-[9px] ml-1">Manager</span>
-                </div>
-                <p className="text-[10px] text-slate-500 mb-3">
-                  APD yang <strong className="text-slate-400">wajib dikenakan</strong> di area ini.
-                  Pelanggaran hanya dicatat untuk APD yang dipilih.
-                </p>
+              <div className="glass-card p-4 space-y-3">
 
-                <div className="flex flex-wrap items-center gap-1.5 mb-4">
-                  {activeRules.size === 0 && (
-                    <span className="text-[10px] text-slate-600 italic">Belum ada APD wajib dipilih.</span>
-                  )}
-                  {VIOLATION_CLASSES.filter((cls) => activeRules.has(cls)).map((cls) => (
-                    <span
-                      key={cls}
-                      id={`rule-chip-${cls.replace(' ', '-')}`}
-                      className="flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-full text-xs font-medium
-                                 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400"
-                    >
-                      {EQUIPMENT_LABELS_ID[cls] ?? cls}
-                      <button
-                        onClick={() => toggleRule(cls)}
-                        className="w-3.5 h-3.5 rounded-full flex items-center justify-center
-                                   hover:bg-emerald-500/20 transition-colors"
-                        aria-label={`Hapus ${EQUIPMENT_LABELS_ID[cls]}`}
+                {/* ── AI Toggle & Schedule ── */}
+                <AiScheduleControl
+                  camera={camera}
+                  onUpdated={async (updates) => {
+                    setCamera(c => ({ ...c, ...updates }));
+                    await refreshCamera();
+                  }}
+                />
+
+                {/* ── Divider ── */}
+                <div className="border-t dark:border-slate-800 border-slate-200" />
+
+                {/* ── APD Rules ── */}
+                <div>
+                  <div className="flex items-center gap-1.5 mb-1.5">
+                    <Shield className="w-3.5 h-3.5 text-amber-400" />
+                    <span className="text-[11px] font-semibold dark:text-slate-200 text-slate-800">APD Wajib</span>
+                  </div>
+                  <p className="text-[9px] text-slate-500 mb-2">
+                    Pelanggaran hanya dicatat untuk APD yang dipilih di bawah.
+                  </p>
+
+                  <div className="flex flex-wrap items-center gap-1.5 mb-3">
+                    {activeRules.size === 0 && (
+                      <span className="text-[10px] text-slate-600 italic">Belum ada APD wajib dipilih.</span>
+                    )}
+                    {VIOLATION_CLASSES.filter((cls) => activeRules.has(cls)).map((cls) => (
+                      <span
+                        key={cls}
+                        id={`rule-chip-${cls.replace(' ', '-')}`}
+                        className="flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full text-[11px] font-medium
+                                   bg-emerald-500/10 border border-emerald-500/30 text-emerald-400"
                       >
-                        <X className="w-2.5 h-2.5" />
-                      </button>
-                    </span>
-                  ))}
+                        {EQUIPMENT_LABELS_ID[cls] ?? cls}
+                        <button
+                          onClick={() => toggleRule(cls)}
+                          className="w-3.5 h-3.5 rounded-full flex items-center justify-center
+                                     hover:bg-emerald-500/20 transition-colors"
+                          aria-label={`Hapus ${EQUIPMENT_LABELS_ID[cls]}`}
+                        >
+                          <X className="w-2.5 h-2.5" />
+                        </button>
+                      </span>
+                    ))}
 
-                  {/* Add control — only shows classes not yet selected */}
-                  {activeRules.size < VIOLATION_CLASSES.length && (
-                    <div className="relative" ref={addRuleRef}>
-                      <button
-                        id="add-rule-btn"
-                        onClick={() => setShowAddRule((o) => !o)}
-                        className="flex items-center gap-1 pl-2 pr-2.5 py-1 rounded-full text-xs font-medium
-                                   border border-dashed dark:border-slate-700 border-slate-300
-                                   dark:text-slate-500 text-slate-500 hover:border-sky-500/50 hover:text-sky-400
-                                   transition-colors"
-                      >
-                        <Plus className="w-3 h-3" /> Tambah
-                      </button>
-                      {showAddRule && (
-                        <div className="absolute left-0 mt-1.5 z-10 glass-card p-1.5 space-y-0.5 shadow-xl animate-fade-in w-36">
-                          {VIOLATION_CLASSES.filter((cls) => !activeRules.has(cls)).map((cls) => (
-                            <button
-                              key={cls}
-                              id={`rule-add-${cls.replace(' ', '-')}`}
-                              onClick={() => { toggleRule(cls); setShowAddRule(false); }}
-                              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-xs text-left
-                                         hover:bg-slate-700/30 dark:text-slate-300 text-slate-700 transition-colors"
-                            >
-                              {EQUIPMENT_LABELS_ID[cls] ?? cls}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
+                    {/* Add rule dropdown */}
+                    {activeRules.size < VIOLATION_CLASSES.length && (
+                      <div className="relative" ref={addRuleRef}>
+                        <button
+                          id="add-rule-btn"
+                          onClick={() => setShowAddRule((o) => !o)}
+                          className="flex items-center gap-0.5 pl-1.5 pr-2 py-0.5 rounded-full text-[11px] font-medium
+                                     border border-dashed dark:border-slate-700 border-slate-300
+                                     dark:text-slate-500 text-slate-500 hover:border-sky-500/50 hover:text-sky-400
+                                     transition-colors"
+                        >
+                          <Plus className="w-3 h-3" /> Tambah
+                        </button>
+                        {showAddRule && (
+                          <div className="absolute left-0 mt-1 z-10 glass-card p-1 space-y-0.5 shadow-xl animate-fade-in w-32">
+                            {VIOLATION_CLASSES.filter((cls) => !activeRules.has(cls)).map((cls) => (
+                              <button
+                                key={cls}
+                                id={`rule-add-${cls.replace(' ', '-')}`}
+                                onClick={() => { toggleRule(cls); setShowAddRule(false); }}
+                                className="w-full flex items-center gap-2 px-2 py-1 rounded text-[11px] text-left
+                                           hover:bg-slate-700/30 dark:text-slate-300 text-slate-700 transition-colors"
+                              >
+                                {EQUIPMENT_LABELS_ID[cls] ?? cls}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <button
+                    id="save-rules-btn"
+                    onClick={handleSaveRules}
+                    disabled={rulesSaving || rulesSaved}
+                    className={`w-full flex items-center justify-center gap-1.5 py-1.5 rounded-md
+                                 font-semibold text-[11px] transition-all duration-200
+                                 ${rulesSaved
+                                   ? 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-400'
+                                   : 'btn-primary'}`}
+                  >
+                    {rulesSaving ? (
+                      <RefreshCw className="w-3 h-3 animate-spin" />
+                    ) : rulesSaved ? (
+                      <Check className="w-3 h-3" />
+                    ) : (
+                      <Save className="w-3 h-3" />
+                    )}
+                    {rulesSaving ? 'Menyimpan...' : rulesSaved ? 'Tersimpan!' : 'Simpan APD'}
+                  </button>
                 </div>
 
-                <button
-                  id="save-rules-btn"
-                  onClick={handleSaveRules}
-                  disabled={rulesSaving || rulesSaved}
-                  className={`w-full flex items-center justify-center gap-2 py-2 rounded-lg
-                               font-semibold text-sm transition-all duration-200
-                               ${rulesSaved
-                                 ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-400'
-                                 : 'btn-primary'}`}
-                >
-                  {rulesSaving ? (
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                  ) : rulesSaved ? (
-                    <Check className="w-3.5 h-3.5" />
-                  ) : (
-                    <Save className="w-3.5 h-3.5" />
-                  )}
-                  {rulesSaving ? 'Menyimpan...' : rulesSaved ? 'Tersimpan!' : 'Simpan Aturan APD'}
-                </button>
               </div>
             )}
 
             {/* ── MANAGER SECTION: ROI Editor ── */}
-            {isManager() && <RoiEditor camera={camera} onSaved={(roi) => setCamera(c => ({ ...c, ...roi }))} />}
+            {isManager() && <RoiEditor camera={camera} onSaved={async (roi) => {
+              setCamera(c => ({ ...c, ...roi }));
+              await refreshCamera();
+            }} />}
 
             {/* Operator view — read-only summary instead of just a "no access"
                 notice, so this column isn't mostly empty space for that role. */}

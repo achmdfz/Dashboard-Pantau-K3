@@ -139,6 +139,21 @@ async def fetch_violations(limit: int = 200) -> list[dict]:
 
     out = []
     for r in rows:
+        raw_confidence = next(
+            (r.get(key) for key in ("confidence", "confidence_score", "skor_confidence", "akurasi")
+             if r.get(key) is not None),
+            None,
+        )
+        confidence = None
+        if raw_confidence is not None:
+            try:
+                confidence = float(raw_confidence)
+                if 1 < confidence <= 100:
+                    confidence /= 100
+                if not 0 <= confidence <= 1:
+                    confidence = None
+            except (TypeError, ValueError):
+                confidence = None
         out.append({
             "id": r["id_pelanggaran"],
             "camera_id": r["id_kamera"],
@@ -151,7 +166,7 @@ async def fetch_violations(limit: int = 200) -> list[dict]:
             # fetchSnapshotBlob() (which assumes a relative /snapshots/ path
             # on our own server) won't resolve it. Known gap, not fixed here.
             "snapshot_path": r.get("url_foto"),
-            "confidence": 1.0,  # not provided by the legacy API
+            "confidence": confidence,
         })
     return out
 

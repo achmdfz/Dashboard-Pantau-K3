@@ -89,7 +89,9 @@ export default function ViolationDetailModal({ violation, onClose }) {
           </div>
           <div>
             <p className="text-slate-500 mb-1">Confidence</p>
-            <p className="dark:text-slate-200 text-slate-800 font-mono">{Math.round(violation.confidence * 100)}%</p>
+            <p className="dark:text-slate-200 text-slate-800 font-mono">
+              {violation.confidence == null ? '—' : `${Math.round(violation.confidence * 100)}%`}
+            </p>
           </div>
         </div>
 

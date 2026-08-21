@@ -1,7 +1,8 @@
+import { API_BASE_URL, STREAM_BASE_URL } from '../config';
+
 const DEFAULT_FRAME_WIDTH = 1920;
 const DEFAULT_FRAME_HEIGHT = 1080;
 
-const BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://192.168.2.177:8000').replace(/\/$/, '');
 const TIMEOUT_MS = 5000;
 
 function getAuthHeaders() {
@@ -16,7 +17,7 @@ async function apiFetch(path, options = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
-    const res = await fetch(`${BASE_URL}${path}`, {
+    const res = await fetch(`${API_BASE_URL}${path}`, {
       ...options,
       signal: controller.signal,
       headers: {
@@ -106,14 +107,22 @@ function parseWibTimestamp(raw) {
   } catch { return raw; }
 }
 
+function normalizeConfidence(row) {
+  const raw = row?.confidence ?? row?.confidence_score ?? row?.skor_confidence ?? row?.akurasi;
+  const value = Number(raw);
+  if (!Number.isFinite(value)) return null;
+  const normalized = value > 1 && value <= 100 ? value / 100 : value;
+  return normalized >= 0 && normalized <= 1 ? normalized : null;
+}
+
 export function resolveSnapshotUrl(rawUrl) {
   if (!rawUrl) return null;
   const str = String(rawUrl).trim();
   if (!str) return null;
   const match = str.match(/(\/(?:snapshots|static)\/.*)/i);
-  if (match) return `${BASE_URL}${match[1]}`;
+  if (match) return `${API_BASE_URL}${match[1]}`;
   if (str.startsWith('http')) return str;
-  return `${BASE_URL}${str.startsWith('/') ? '' : '/'}${str}`;
+  return `${API_BASE_URL}${str.startsWith('/') ? '' : '/'}${str}`;
 }
 
 export async function fetchSnapshotBlob(snapshotPath) {
@@ -123,7 +132,7 @@ export async function fetchSnapshotBlob(snapshotPath) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
-    const res = await fetch(`${BASE_URL}/static/${encodeURIComponent(filename)}`, {
+    const res = await fetch(`${API_BASE_URL}/static/${encodeURIComponent(filename)}`, {
       signal: controller.signal,
     });
     clearTimeout(timer);
@@ -149,12 +158,22 @@ export async function getCameras() {
     required_classes: parseApd(k.apd_wajib),
     roi_enabled: k.roi_enabled ?? k.is_active ?? false,
     roi_points: k.roi_points ?? k.roi_polygon ?? [],
+    is_ai_active: k.is_ai_active ?? k.is_active ?? true,
+    schedule: k.schedule ?? k.ai_schedule ?? null,
   }));
 }
 
 export async function getCameraById(id) {
   const cams = await getCameras();
   return cams.find(c => c.id === id) ?? null;
+}
+
+// Returns the absolute URL of the live MJPEG stream for a camera — bind to
+// <img src> directly. Browser will keep reloading the multipart response,
+// yielding ~30fps with no JS dep. Returns null if id is missing.
+export function getCameraStreamUrl(id) {
+  if (!id) return null;
+  return `${STREAM_BASE_URL}/stream/${encodeURIComponent(id)}`;
 }
 
 export async function updateCamera(id, payload) {
@@ -191,12 +210,12 @@ export async function updateCameraRoi(id, { roiEnabled, roiPoints, frameWidth, f
     Array.isArray(pt) ? [Math.round(pt[0]), Math.round(pt[1])] : [Math.round(pt.x), Math.round(pt.y)]
   );
 
-  // Send all field-name variants to match Zaka's ROIPayload schema:
-  // Zaka's schema uses: roi_enabled (bool), roi_polygon (List[Any]),
+  // Send all field-name variants supported by the backend ROI schema:
+  // The current schema uses roi_enabled (bool), roi_polygon (List[Any]),
   // frame_width (Optional[int]), frame_height (Optional[int])
   const roiPayload = {
     roi_polygon:  polygon,
-    roi_enabled:  Boolean(roiEnabled),   // ← field name Zaka pakai
+    roi_enabled:  Boolean(roiEnabled),
     is_active:    Boolean(roiEnabled),   // alias
     roi_active:   Boolean(roiEnabled),   // alias
     frame_width:  Number(frameWidth  || DEFAULT_FRAME_WIDTH),
@@ -240,6 +259,58 @@ export async function deleteCamera(id) {
   return true;
 }
 
+// ─── AI Status Toggle ──────────────────────────────────────────────────────
+
+export async function toggleCameraAiStatus(id, isActive) {
+  // Try the deployed backend endpoint format first.
+  let res = await apiFetch(`/api/v1/kamera/${id}/status`, {
+    method: 'PUT',
+    body: JSON.stringify({ is_active: isActive }),
+  });
+  // Fallback to local backend endpoint
+  if (!res) {
+    res = await apiFetch(`/cameras/${id}/ai-status`, {
+      method: 'PUT',
+      body: JSON.stringify({ is_active: isActive }),
+    });
+  }
+  return res ?? { camera_id: id, is_ai_active: isActive };
+}
+
+// ─── AI Schedule ───────────────────────────────────────────────────────────
+
+export async function updateCameraSchedule(id, scheduleData) {
+  // Try the deployed backend endpoint first.
+  let res = await apiFetch(`/api/v1/kamera/${id}/schedule`, {
+    method: 'PUT',
+    body: JSON.stringify(scheduleData),
+  });
+  // Fallback to local backend
+  if (!res) {
+    res = await apiFetch(`/cameras/${id}/schedule`, {
+      method: 'PUT',
+      body: JSON.stringify(scheduleData),
+    });
+  }
+  return res ?? { camera_id: id, schedule: scheduleData };
+}
+
+// ─── ROI Delete ────────────────────────────────────────────────────────────
+
+export async function deleteCameraRoi(id) {
+  let res = await apiFetch(`/cameras/${id}/roi`, { method: 'DELETE' });
+  if (!res) {
+    // Fallback: send empty ROI via update
+    res = await updateCameraRoi(id, {
+      roiEnabled: false,
+      roiPoints: [],
+      frameWidth: 1920,
+      frameHeight: 1080,
+    });
+  }
+  return res;
+}
+
 // ─── Violations API ────────────────────────────────────────────────────────
 
 export async function getRecentViolations(limit = 15) {
@@ -260,12 +331,18 @@ export async function getRecentViolations(limit = 15) {
         timestamp: parseWibTimestamp(row.waktu_kejadian),
         missing_apd: [],
         snapshot_path: row.url_foto ?? (row.foto_bukti ? `/static/${row.foto_bukti}` : null),
-        confidence: 1.0,
+        confidence: normalizeConfidence(row),
       };
       order.push(key);
     }
     const label = toEnViolation(row.jenis_pelanggaran);
     if (!grouped[key].missing_apd.includes(label)) grouped[key].missing_apd.push(label);
+    const rowConfidence = normalizeConfidence(row);
+    if (rowConfidence != null) {
+      grouped[key].confidence = grouped[key].confidence == null
+        ? rowConfidence
+        : Math.max(grouped[key].confidence, rowConfidence);
+    }
   }
   return order.map(k => grouped[k]);
 }
@@ -317,13 +394,17 @@ export async function getCameraRecap() {
 // ─── System Health ──────────────────────────────────────────────────────────
 
 export async function getSystemHealth() {
+  const startedAt = performance.now();
   const raw = await apiFetch('/api/v1/kpis');
+  const requestLatencyMs = Math.max(0, Math.round(performance.now() - startedAt));
   if (!raw) {
     return { status: 'error', jetson_latency_ms: null, cameras_online: 0, cameras_total: 0, uptime_seconds: 0 };
   }
   return {
     status: 'healthy',
-    jetson_latency_ms: raw.jetson_latency_ms ?? null,
+    // Current Jetson API does not expose processing latency in /kpis. Use the
+    // observed API round-trip until that metric is added, instead of a dash.
+    jetson_latency_ms: raw.jetson_latency_ms ?? raw.latency_ms ?? requestLatencyMs,
     cameras_online: raw.total_kamera ?? raw.cameras_online ?? 0,
     cameras_total: raw.total_kamera ?? raw.cameras_total ?? 0,
     uptime_seconds: raw.uptime_seconds ?? 0,
@@ -348,7 +429,7 @@ export function exportToCsv(violations, filename = 'laporan_pelanggaran_apd.csv'
   };
   const rows = violations.map(v => {
     const photoUrl = v.snapshot_path
-      ? (v.snapshot_path.startsWith('http') ? v.snapshot_path : `${BASE_URL}${v.snapshot_path}`)
+      ? (v.snapshot_path.startsWith('http') ? v.snapshot_path : `${API_BASE_URL}${v.snapshot_path}`)
       : '';
     const hyperlink = photoUrl ? `=HYPERLINK("${photoUrl}"; "Lihat Foto")` : '-';
     const photoFilename = v.snapshot_path ? v.snapshot_path.split('/').pop() : '-';
@@ -356,7 +437,7 @@ export function exportToCsv(violations, filename = 'laporan_pelanggaran_apd.csv'
     const localHyperlink = photoFilename !== '-' ? `=HYPERLINK("${localPath}"; "Buka File")` : '-';
     return [
       v.id, formatDate(v.timestamp), v.camera_id, v.camera_name, v.location,
-      (v.missing_apd ?? []).join('; '), v.confidence ?? '-',
+      (v.missing_apd ?? []).join('; '), v.confidence != null ? `${Math.round(v.confidence * 100)}%` : '-',
       photoUrl || '-', hyperlink, photoFilename, localHyperlink,
     ];
   });

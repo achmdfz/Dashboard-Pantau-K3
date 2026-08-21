@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { X, Plus, Wifi, AlertCircle, CheckCircle2, Shield } from 'lucide-react';
+import { useState, useRef, useEffect } from 'react';
+import { X, Plus, Wifi, AlertCircle, CheckCircle2, Shield, ChevronDown } from 'lucide-react';
 import { addCamera } from '../../services/api';
 import useCameraLocations from '../../hooks/useCameraLocations';
 import { VIOLATION_CLASSES, EQUIPMENT_LABELS_ID } from '../../constants/masterClasses';
@@ -15,19 +15,34 @@ export default function AddCameraModal({ onClose, onAdded }) {
   const [error, setError]     = useState('');
   const [done, setDone]       = useState(false);
 
+  // Location combobox state
+  const [locOpen, setLocOpen] = useState(false);
+  const locRef = useRef(null);
+
+  useEffect(() => {
+    const handler = (e) => { if (locRef.current && !locRef.current.contains(e.target)) setLocOpen(false); };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, []);
+
+  const filteredLocs = locationOptions.filter(opt =>
+    !form.location || opt.label.toLowerCase().includes(form.location.toLowerCase())
+  );
+  const isNewLoc = form.location.trim() && !locationOptions.some(o => o.value === form.location.trim());
+
   const toggleApd = (cls) => setApdRules(prev => {
     const next = new Set(prev);
     if (next.has(cls)) next.delete(cls); else next.add(cls);
     return next;
   });
 
-  const selectedLocation = form.location || (locationOptions[0]?.value ?? 'Boiler');
+
 
   const set = (key, val) => { setForm(f => ({ ...f, [key]: val })); setError(''); };
 
   const validate = () => {
     if (!form.name.trim())     return 'Nama kamera tidak boleh kosong.';
-    if (!selectedLocation.trim()) return 'Area / lokasi harus dipilih.';
+    if (!form.location.trim()) return 'Area / lokasi harus diisi.';
     if (form.rtsp && !form.rtsp.startsWith('rtsp://') && !form.rtsp.startsWith('http'))
       return 'RTSP URL harus dimulai dengan rtsp:// atau http.';
     return null;
@@ -43,7 +58,7 @@ export default function AddCameraModal({ onClose, onAdded }) {
       const result = await addCamera({
         id:       form.id.trim() || undefined,
         name:     form.name.trim(),
-        location: selectedLocation,
+        location: form.location.trim(),
         rtsp:     form.rtsp.trim() || undefined,
         apd_wajib: [...apdRules],
       });
@@ -127,21 +142,62 @@ export default function AddCameraModal({ onClose, onAdded }) {
             />
           </div>
 
-          {/* Location */}
-          <div>
+          {/* Location — custom combobox */}
+          <div ref={locRef} className="relative">
             <label className="text-[10px] font-semibold uppercase tracking-wider dark:text-slate-500 text-slate-500 block mb-1.5">
               Area / Lokasi <span className="text-rose-500">*</span>
             </label>
-            <select
-              id="new-cam-location"
-              className="input-field cursor-pointer"
-              value={selectedLocation}
-              onChange={e => set('location', e.target.value)}
-            >
-              {locationOptions.map(opt => (
-                <option key={opt.value} value={opt.value}>{opt.label}</option>
-              ))}
-            </select>
+            <div className="relative">
+              <input
+                id="new-cam-location"
+                className="input-field pr-8"
+                value={form.location}
+                onChange={e => { set('location', e.target.value); setLocOpen(true); }}
+                onFocus={() => setLocOpen(true)}
+                placeholder="Pilih atau ketik lokasi baru"
+                autoComplete="off"
+                required
+              />
+              <button
+                type="button"
+                onClick={() => setLocOpen(!locOpen)}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300 transition-colors"
+                tabIndex={-1}
+              >
+                <ChevronDown className={`w-4 h-4 transition-transform ${locOpen ? 'rotate-180' : ''}`} />
+              </button>
+            </div>
+
+            {locOpen && (filteredLocs.length > 0 || isNewLoc) && (
+              <div className="absolute z-50 mt-1 w-full rounded-lg border dark:border-slate-700 border-slate-200
+                              dark:bg-slate-900 bg-white shadow-xl max-h-40 overflow-y-auto">
+                {filteredLocs.map(opt => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => { set('location', opt.value); setLocOpen(false); }}
+                    className={`w-full text-left px-3 py-2 text-xs transition-colors
+                      ${form.location === opt.value
+                        ? 'bg-sky-500/15 text-sky-400 font-semibold'
+                        : 'dark:text-slate-300 text-slate-700 dark:hover:bg-slate-800 hover:bg-slate-100'
+                      }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+                {isNewLoc && (
+                  <button
+                    type="button"
+                    onClick={() => setLocOpen(false)}
+                    className="w-full text-left px-3 py-2 text-xs text-emerald-400 dark:hover:bg-slate-800 hover:bg-slate-100
+                               border-t dark:border-slate-800 border-slate-200 flex items-center gap-1.5"
+                  >
+                    <Plus className="w-3 h-3" />
+                    Buat lokasi baru: <span className="font-semibold">"{form.location.trim()}"</span>
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           {/* APD Wajib */}

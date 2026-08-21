@@ -243,8 +243,8 @@ export default function ReportsPage() {
 
                   {/* Confidence */}
                   <span className={`text-xs font-mono font-semibold
-                                    ${v.confidence >= 0.9 ? 'text-rose-400' : 'text-amber-400'}`}>
-                    {Math.round(v.confidence * 100)}%
+                                    ${v.confidence == null ? 'text-slate-400' : v.confidence >= 0.9 ? 'text-rose-500 dark:text-rose-400' : 'text-amber-600 dark:text-amber-400'}`}>
+                    {v.confidence == null ? '—' : `${Math.round(v.confidence * 100)}%`}
                   </span>
 
                   {/* Detail button */}

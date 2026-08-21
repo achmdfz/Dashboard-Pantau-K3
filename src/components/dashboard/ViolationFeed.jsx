@@ -3,6 +3,7 @@ import { AlertTriangle, Clock } from 'lucide-react';
 import { getRecentViolations, getViolations } from '../../services/api';
 import { CLASS_LABELS_ID } from '../../constants/masterClasses';
 import ViolationDetailModal from './ViolationDetailModal';
+import { dataEvents, EVENTS } from '../../services/dataEvents';
 
 function timeAgo(isoString) {
   const diff = Math.floor((Date.now() - new Date(isoString)) / 1000);
@@ -89,7 +90,9 @@ export default function ViolationFeed({ cameraId, locations } = {}) {
 
     poll();
     const interval = setInterval(poll, 15000);
-    return () => { mounted = false; clearInterval(interval); };
+    const unsub1 = dataEvents.on(EVENTS.VIOLATIONS_CHANGED, poll);
+    const unsub2 = dataEvents.on(EVENTS.CAMERAS_CHANGED, poll);
+    return () => { mounted = false; clearInterval(interval); unsub1(); unsub2(); };
   }, [cameraId]);
 
   const visibleViolations = locations && locations.size > 0
