@@ -35,3 +35,8 @@ dist/
 # Logs
 *.log
 logs/
+
+# Generated AI Context Dumps
+codebase_ai_context.md
+project_codebase_for_notebooklm.md
+
