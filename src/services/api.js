@@ -357,7 +357,7 @@ export async function getCameraRecap() {
     camera_id: r.id_kamera,
     name: r.nama_kamera,
     location: toLoc(r.lokasi_area),
-    status: 'online',
+    status: r.status ?? null,
     total_violations: r.jumlah,
   }));
 }

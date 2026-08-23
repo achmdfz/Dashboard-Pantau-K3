@@ -21,7 +21,7 @@ export default function CameraDetailPage() {
 
   const [camera, setCamera] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [streamError, setStreamError] = useState(false);
+  const [streamStatus, setStreamStatus] = useState(null);
   const [actionError, setActionError] = useState('');
 
   // Admin edit state
@@ -59,6 +59,7 @@ export default function CameraDetailPage() {
 
   useEffect(() => {
     let mounted = true;
+    setStreamStatus(null);
     getCameraById(id).then((data) => {
       if (!mounted || !data) return;
       setCamera(data);
@@ -175,7 +176,27 @@ export default function CameraDetailPage() {
     );
   }
 
-  const isOffline = camera.status === 'offline';
+  const apiStatus = ['online', 'offline', 'violation'].includes(camera.status)
+    ? camera.status
+    : null;
+  const displayStatus = streamStatus === 'offline'
+    ? 'offline'
+    : streamStatus === 'online'
+      ? (apiStatus === 'violation' ? 'violation' : 'online')
+      : apiStatus;
+  const isOffline = displayStatus === 'offline';
+  const statusClass = isOffline || !displayStatus
+    ? 'badge-offline'
+    : displayStatus === 'violation'
+      ? 'badge-violation'
+      : 'badge-compliant';
+  const statusLabel = isOffline
+    ? 'OFFLINE'
+    : displayStatus === 'violation'
+      ? 'PELANGGARAN'
+      : displayStatus === 'online'
+        ? 'ONLINE'
+        : 'STATUS N/A';
 
   return (
     <div className="flex flex-col min-h-screen">
@@ -198,9 +219,7 @@ export default function CameraDetailPage() {
               <span className="text-xs font-mono text-sky-400">{camera.id}</span>
               <span className="text-slate-700">·</span>
               <span className="text-xs text-slate-500">{camera.location}</span>
-              <span className={isOffline ? 'badge-offline' : camera.status === 'violation' ? 'badge-violation' : 'badge-compliant'}>
-                {isOffline ? 'OFFLINE' : camera.status === 'violation' ? 'PELANGGARAN' : 'PATUH'}
-              </span>
+              <span className={statusClass}>{statusLabel}</span>
             </div>
           </div>
         </div>
@@ -215,11 +234,13 @@ export default function CameraDetailPage() {
               Stream Langsung
             </div>
             <div className="relative aspect-video bg-slate-900 mx-4 mb-4 rounded-lg overflow-hidden">
-              {isOffline || streamError || !camera.rtsp ? (
+              {isOffline || !camera.rtsp ? (
                 <div className="camera-placeholder">
                   <WifiOff className="w-12 h-12 text-slate-700" />
-                  <span className="text-sm text-slate-600 font-medium">KAMERA OFFLINE</span>
-                  <span className="text-xs text-slate-700">{camera.rtsp}</span>
+                  <span className="text-sm text-slate-600 font-medium">
+                    {isOffline ? 'KAMERA OFFLINE' : 'STREAM BELUM DIKONFIGURASI'}
+                  </span>
+                  {camera.rtsp && <span className="text-xs text-slate-700">{camera.rtsp}</span>}
                 </div>
               ) : (
                 <>
@@ -227,13 +248,13 @@ export default function CameraDetailPage() {
                       ffmpeg and returns multipart/x-mixed-replace frames;
                       the <img> tag reloads on each boundary, yielding
                       ~30fps with no JS dep. On error (404/409/503), we
-                      flip `streamError` so the offline placeholder shows. */}
+                      update stream status so the UI reflects reachability. */}
                   <img
                     key={camera.rtsp /* force remount when URL changes */}
                     src={getCameraStreamUrl(camera.id)}
                     alt="Live stream"
-                    onError={() => setStreamError(true)}
-                    onLoad={() => setStreamError(false)}
+                    onError={() => setStreamStatus('offline')}
+                    onLoad={() => setStreamStatus('online')}
                     className="absolute inset-0 w-full h-full object-contain bg-black"
                   />
 
@@ -556,9 +577,7 @@ export default function CameraDetailPage() {
                   </div>
                   <div>
                     <p className="text-slate-500 mb-1">Status</p>
-                    <span className={isOffline ? 'badge-offline' : camera.status === 'violation' ? 'badge-violation' : 'badge-compliant'}>
-                      {isOffline ? 'OFFLINE' : camera.status === 'violation' ? 'PELANGGARAN' : 'PATUH'}
-                    </span>
+                    <span className={statusClass}>{statusLabel}</span>
                   </div>
                 </div>
 

@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { dataEvents, EVENTS } from '../../services/dataEvents';
 import { useNavigate } from 'react-router-dom';
-import { Maximize2, Wifi, WifiOff, AlertTriangle, CheckCircle } from 'lucide-react';
+import { Maximize2, Wifi, WifiOff, AlertTriangle, CircleHelp } from 'lucide-react';
 import { getCameras, getCameraStreamUrl } from '../../services/api';
 
 function StatusBadge({ status }) {
@@ -15,18 +15,31 @@ function StatusBadge({ status }) {
       <WifiOff className="w-2.5 h-2.5" />OFFLINE
     </span>
   );
-  return (
+  if (status === 'online') return (
     <span className="badge-compliant inline-flex items-center gap-1 w-fit">
-      <CheckCircle className="w-2.5 h-2.5" />PATUH
+      <Wifi className="w-2.5 h-2.5" />ONLINE
+    </span>
+  );
+  return (
+    <span className="badge-offline inline-flex items-center gap-1 w-fit">
+      <CircleHelp className="w-2.5 h-2.5" />STATUS N/A
     </span>
   );
 }
 
 function CameraCard({ camera, maxWidth }) {
   const navigate = useNavigate();
-  const [streamError, setStreamError] = useState(false);
-  const isOffline = camera.status === 'offline';
-  const hasStream = Boolean(camera.rtsp && !isOffline && !streamError);
+  const [streamStatus, setStreamStatus] = useState(null);
+  const apiStatus = ['online', 'offline', 'violation'].includes(camera.status)
+    ? camera.status
+    : null;
+  const displayStatus = streamStatus === 'offline'
+    ? 'offline'
+    : streamStatus === 'online'
+      ? (apiStatus === 'violation' ? 'violation' : 'online')
+      : apiStatus;
+  const isOffline = displayStatus === 'offline';
+  const hasStream = Boolean(camera.rtsp && !isOffline);
 
   return (
     <div
@@ -49,7 +62,8 @@ function CameraCard({ camera, maxWidth }) {
             key={camera.rtsp}
             src={getCameraStreamUrl(camera.id)}
             alt={camera.name}
-            onError={() => setStreamError(true)}
+            onError={() => setStreamStatus('offline')}
+            onLoad={() => setStreamStatus('online')}
             className="absolute inset-0 w-full h-full object-cover bg-black"
           />
           {/* Subtle scanline overlay for CCTV aesthetic */}
@@ -85,9 +99,9 @@ function CameraCard({ camera, maxWidth }) {
         <div className="flex items-start justify-between">
           <div className="flex flex-col gap-1">
             <span className="text-[10px] font-mono text-pln-glow font-semibold tracking-wider">{camera.id}</span>
-            <StatusBadge status={camera.status} />
+            <StatusBadge status={displayStatus} />
           </div>
-          {!isOffline && (
+          {streamStatus === 'online' && (
             <div className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/50">
               <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
               <span className="text-[9px] font-bold text-rose-400 tracking-widest">LIVE</span>
@@ -101,7 +115,7 @@ function CameraCard({ camera, maxWidth }) {
             <p className="text-xs font-semibold text-white drop-shadow">{camera.name}</p>
             <p className="text-[10px] text-slate-400">{camera.location}</p>
           </div>
-          {!isOffline && (
+          {streamStatus === 'online' && (
             <div className="flex gap-2 font-mono text-[10px] text-slate-400">
               {camera.fps > 0 && (
                 <span className="bg-black/50 px-1.5 py-0.5 rounded">

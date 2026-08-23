@@ -7,7 +7,8 @@ import { dataEvents, EVENTS } from '../../services/dataEvents';
 function StatusDot({ status }) {
   if (status === 'violation') return <span className="dot-violation" />;
   if (status === 'offline') return <span className="dot-offline" />;
-  return <span className="dot-online" />;
+  if (status === 'online') return <span className="dot-online" />;
+  return <span title="Status tidak tersedia" className="w-2 h-2 rounded-full bg-slate-500" />;
 }
 
 export default function CameraRecapTable() {
