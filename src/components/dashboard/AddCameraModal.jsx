@@ -62,6 +62,11 @@ export default function AddCameraModal({ onClose, onAdded }) {
         rtsp:     form.rtsp.trim() || undefined,
         apd_wajib: [...apdRules],
       });
+      if (!result) {
+        setError('Gagal menambah kamera. Backend menolak atau tidak merespons.');
+        setSaving(false);
+        return;
+      }
       setDone(true);
       setTimeout(() => {
         onAdded(result);
@@ -242,7 +247,7 @@ export default function AddCameraModal({ onClose, onAdded }) {
               className="input-field font-mono text-xs"
               value={form.rtsp}
               onChange={e => set('rtsp', e.target.value)}
-              placeholder="rtsp://192.168.2.106:554/stream1"
+              placeholder="rtsp://camera-host:554/stream1"
             />
           </div>
 

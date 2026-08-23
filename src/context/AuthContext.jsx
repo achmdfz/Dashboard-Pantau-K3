@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import { API_BASE_URL } from '../config';
 
 export const ROLES = {
@@ -54,6 +54,16 @@ export function AuthProvider({ children }) {
       return null;
     }
   });
+
+  useEffect(() => {
+    const clearInvalidSession = () => {
+      setUser(null);
+      localStorage.removeItem('pln_apd_user');
+      localStorage.removeItem('pln_apd_token');
+    };
+    window.addEventListener('auth:unauthorized', clearInvalidSession);
+    return () => window.removeEventListener('auth:unauthorized', clearInvalidSession);
+  }, []);
 
   /**
    * Login with username + password.

@@ -28,6 +28,7 @@ async function apiFetch(path, options = {}) {
     });
     clearTimeout(timer);
     if (!res.ok) {
+      if (res.status === 401) window.dispatchEvent(new Event('auth:unauthorized'));
       const errText = await res.text().catch(() => '');
       console.error(`[API] ${options.method || 'GET'} ${path} (${res.status}):`, errText);
       return null;
@@ -44,7 +45,7 @@ async function apiFetch(path, options = {}) {
 }
 
 // ─── Translation layer ─────────────────────────────────────────────────────
-// Legacy backend returns Indonesian. Translate to English here so components
+// Backend responses use Indonesian. Translate to English here so components
 // stay unchanged.
 
 const JENIS_TO_EN = {
@@ -98,9 +99,8 @@ const LOC_MAP = {
 };
 function toLoc(raw) { return LOC_MAP[(raw || '').trim().toLowerCase()] ?? raw; }
 
-const WIB = 7 * 60 * 60 * 1000;
 function parseWibTimestamp(raw) {
-  // Legacy stores naive WIB (UTC+7) strings: "YYYY-MM-DD HH:MM:SS"
+  // Backend stores naive WIB (UTC+7) strings: "YYYY-MM-DD HH:MM:SS"
   try {
     const d = new Date(raw.replace(' ', 'T') + '+07:00');
     return isNaN(d) ? raw : d.toISOString();
@@ -152,14 +152,13 @@ export async function getCameras() {
     location: toLoc(k.lokasi_area),
     rtsp: k.rtsp_url ?? null,
     snapshot_url: resolveSnapshotUrl(k.snapshot_url),
-    status: 'online',
-    fps: null,
-    latency_ms: null,
+    status: k.status ?? null,
+    fps: k.fps ?? null,
+    latency_ms: k.latency_ms ?? null,
     required_classes: parseApd(k.apd_wajib),
     roi_enabled: k.roi_enabled ?? k.is_active ?? false,
     roi_points: k.roi_points ?? k.roi_polygon ?? [],
     is_ai_active: k.is_ai_active ?? k.is_active ?? true,
-    schedule: k.schedule ?? k.ai_schedule ?? null,
   }));
 }
 
@@ -174,6 +173,11 @@ export async function getCameraById(id) {
 export function getCameraStreamUrl(id) {
   if (!id) return null;
   return `${STREAM_BASE_URL}/stream/${encodeURIComponent(id)}`;
+}
+
+export function getCameraSnapshotUrl(id) {
+  if (!id) return null;
+  return `${STREAM_BASE_URL}/snapshot/${encodeURIComponent(id)}`;
 }
 
 export async function updateCamera(id, payload) {
@@ -201,7 +205,7 @@ export async function updateCameraRules(id, rules) {
       body: JSON.stringify({ apd_wajib }),
     });
   }
-  return data ?? { camera_id: id, required_classes: rules };
+  return data;
 }
 
 export async function updateCameraRoi(id, { roiEnabled, roiPoints, frameWidth, frameHeight }) {
@@ -233,7 +237,7 @@ export async function updateCameraRoi(id, { roiEnabled, roiPoints, frameWidth, f
       body: JSON.stringify(roiPayload),
     });
   }
-  return res ?? { camera_id: id, roi_active: roiEnabled, roi_polygon: polygon };
+  return res;
 }
 
 
@@ -255,60 +259,27 @@ export async function addCamera(payload) {
 }
 
 export async function deleteCamera(id) {
-  await apiFetch(`/api/v1/kamera/${id}`, { method: 'DELETE' });
-  return true;
+  return apiFetch(`/api/v1/kamera/${id}`, { method: 'DELETE' });
 }
 
 // ─── AI Status Toggle ──────────────────────────────────────────────────────
 
 export async function toggleCameraAiStatus(id, isActive) {
-  // Try the deployed backend endpoint format first.
-  let res = await apiFetch(`/api/v1/kamera/${id}/status`, {
+  return apiFetch(`/api/v1/kamera/${id}/status`, {
     method: 'PUT',
     body: JSON.stringify({ is_active: isActive }),
   });
-  // Fallback to local backend endpoint
-  if (!res) {
-    res = await apiFetch(`/cameras/${id}/ai-status`, {
-      method: 'PUT',
-      body: JSON.stringify({ is_active: isActive }),
-    });
-  }
-  return res ?? { camera_id: id, is_ai_active: isActive };
-}
-
-// ─── AI Schedule ───────────────────────────────────────────────────────────
-
-export async function updateCameraSchedule(id, scheduleData) {
-  // Try the deployed backend endpoint first.
-  let res = await apiFetch(`/api/v1/kamera/${id}/schedule`, {
-    method: 'PUT',
-    body: JSON.stringify(scheduleData),
-  });
-  // Fallback to local backend
-  if (!res) {
-    res = await apiFetch(`/cameras/${id}/schedule`, {
-      method: 'PUT',
-      body: JSON.stringify(scheduleData),
-    });
-  }
-  return res ?? { camera_id: id, schedule: scheduleData };
 }
 
 // ─── ROI Delete ────────────────────────────────────────────────────────────
 
 export async function deleteCameraRoi(id) {
-  let res = await apiFetch(`/cameras/${id}/roi`, { method: 'DELETE' });
-  if (!res) {
-    // Fallback: send empty ROI via update
-    res = await updateCameraRoi(id, {
-      roiEnabled: false,
-      roiPoints: [],
-      frameWidth: 1920,
-      frameHeight: 1080,
-    });
-  }
-  return res;
+  return updateCameraRoi(id, {
+    roiEnabled: false,
+    roiPoints: [],
+    frameWidth: DEFAULT_FRAME_WIDTH,
+    frameHeight: DEFAULT_FRAME_HEIGHT,
+  });
 }
 
 // ─── Violations API ────────────────────────────────────────────────────────
@@ -398,16 +369,13 @@ export async function getSystemHealth() {
   const raw = await apiFetch('/api/v1/kpis');
   const requestLatencyMs = Math.max(0, Math.round(performance.now() - startedAt));
   if (!raw) {
-    return { status: 'error', jetson_latency_ms: null, cameras_online: 0, cameras_total: 0, uptime_seconds: 0 };
+    return { status: 'error', api_latency_ms: null, cameras_online: null, cameras_total: 0 };
   }
   return {
     status: 'healthy',
-    // Current Jetson API does not expose processing latency in /kpis. Use the
-    // observed API round-trip until that metric is added, instead of a dash.
-    jetson_latency_ms: raw.jetson_latency_ms ?? raw.latency_ms ?? requestLatencyMs,
-    cameras_online: raw.total_kamera ?? raw.cameras_online ?? 0,
+    api_latency_ms: requestLatencyMs,
+    cameras_online: raw.cameras_online ?? null,
     cameras_total: raw.total_kamera ?? raw.cameras_total ?? 0,
-    uptime_seconds: raw.uptime_seconds ?? 0,
   };
 }
 

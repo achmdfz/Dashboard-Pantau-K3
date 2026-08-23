@@ -16,7 +16,7 @@ export default function ViolationDetailModal({ violation, onClose }) {
     setImgLoading(true);
     fetchSnapshotBlob(violation.snapshot_path).then((url) => {
       objectUrl = url;
-      // Absolute snapshot URLs (e.g. from the legacy camera system's own
+      // Absolute snapshot URLs (e.g. from the backend camera system's own
       // /static/ host) can't be fetched through the authenticated blob
       // helper — fall back to loading it directly as an <img src>.
       setImgSrc(url ?? violation.snapshot_path);

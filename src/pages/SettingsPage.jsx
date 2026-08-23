@@ -18,6 +18,7 @@ export default function SettingsPage() {
   const [cameras, setCameras] = useState([]);
   const [loadingCams, setLoadingCams] = useState(true);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [actionError, setActionError] = useState('');
 
   // Quick edit camera state
   const [editingCamId, setEditingCamId] = useState(null);
@@ -73,8 +74,13 @@ export default function SettingsPage() {
 
   const handleSaveCam = async (id) => {
     setCamSaving(true);
-    await updateCamera(id, editCamForm);
+    setActionError('');
+    const result = await updateCamera(id, editCamForm);
     setCamSaving(false);
+    if (!result) {
+      setActionError('Perubahan kamera gagal disimpan.');
+      return;
+    }
     setEditingCamId(null);
     loadData();
     dataEvents.emit(EVENTS.CAMERAS_CHANGED);
@@ -96,8 +102,13 @@ export default function SettingsPage() {
 
   const handleSaveRules = async (id) => {
     setRulesSaving(true);
-    await updateCameraRules(id, [...activeRules]);
+    setActionError('');
+    const result = await updateCameraRules(id, [...activeRules]);
     setRulesSaving(false);
+    if (!result) {
+      setActionError('Aturan APD gagal disimpan.');
+      return;
+    }
     setRulesEditCamId(null);
     loadData();
     dataEvents.emit(EVENTS.CAMERAS_CHANGED);
@@ -105,8 +116,13 @@ export default function SettingsPage() {
 
   const handleDeleteCamera = async (id) => {
     setDeletingId(id);
-    await deleteCamera(id);
+    setActionError('');
+    const result = await deleteCamera(id);
     setDeletingId(null);
+    if (!result) {
+      setActionError('Kamera gagal dihapus.');
+      return;
+    }
     setDeleteTargetId(null);
     loadData();
     dataEvents.emit(EVENTS.CAMERAS_CHANGED);
@@ -120,6 +136,7 @@ export default function SettingsPage() {
       <TopHeader />
 
       <main className="flex-1 p-4 max-w-7xl mx-auto w-full space-y-4 animate-fade-in">
+        {actionError && <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-500">{actionError}</div>}
         {/* Header Title */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">

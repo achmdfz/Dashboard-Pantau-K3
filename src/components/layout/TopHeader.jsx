@@ -9,7 +9,7 @@ export default function TopHeader() {
   const { user, logout, isAdmin } = useAuth();
   const { isDark, toggle } = useTheme();
   const navigate = useNavigate();
-  const [health, setHealth] = useState({ jetson_latency_ms: '--', cameras_online: 0, cameras_total: 6, status: 'loading' });
+  const [health, setHealth] = useState({ api_latency_ms: null, cameras_online: null, cameras_total: 0, status: 'loading' });
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef(null);
 
@@ -39,7 +39,7 @@ export default function TopHeader() {
   };
 
   const systemOnline = health.status !== 'loading' && health.status !== 'error';
-  const latency = health.jetson_latency_ms ?? '--';
+  const latency = health.api_latency_ms ?? '--';
   const isHighLatency = typeof latency === 'number' && latency > 50;
 
   return (
@@ -88,7 +88,7 @@ export default function TopHeader() {
         <div className="hidden md:flex items-center gap-1.5 text-xs text-slate-400">
           <Wifi className="w-3.5 h-3.5 text-sky-500" />
           <span>
-            <span className="text-sky-400 font-semibold">{health.cameras_online}</span>
+            <span className="text-sky-400 font-semibold">{health.cameras_online ?? '—'}</span>
             <span className="text-slate-600">/</span>
             <span className="text-slate-500">{health.cameras_total} kamera</span>
           </span>
@@ -102,7 +102,7 @@ export default function TopHeader() {
                            ? 'bg-amber-500/10 border-amber-500/30 text-amber-500 dark:text-amber-400'
                            : 'dark:bg-slate-800/80 bg-slate-100 dark:border-slate-700 border-slate-300 dark:text-slate-300 text-slate-700'}`}>
           <Activity className={`w-3.5 h-3.5 ${isHighLatency ? 'text-amber-400' : 'text-sky-400'}`} />
-          <span>Jetson:</span>
+          <span>API:</span>
           <span className={`font-semibold ${isHighLatency ? 'dark:text-amber-300 text-amber-600' : 'dark:text-sky-300 text-sky-600'}`}>
             {typeof latency === 'number' ? `${latency} ms` : latency}
           </span>

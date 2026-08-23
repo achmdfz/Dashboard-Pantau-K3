@@ -1,76 +1,42 @@
-# PANTAU APD — Monitoring System
-# PT PLN Indonesia Power UBP Semarang
-# Real-time PPE (APD) compliance monitoring
+# PANTAU APD Dashboard
 
-## Project structure
+React dashboard for real-time APD/PPE monitoring at PT PLN Indonesia Power UBP Semarang.
 
-```
-/
-├── src/                     # React frontend (LOCKED — do not edit)
-├── server/                  # FastAPI backend
-│   ├── app/
-│   │   ├── main.py          # FastAPI app entrypoint
-│   │   ├── db.py            # SQLAlchemy async engine
-│   │   ├── models.py        # ORM models
-│   │   ├── schemas.py       # Pydantic request/response schemas
-│   │   ├── auth.py          # JWT + bcrypt + role dependencies
-│   │   └── routers/
-│   │       ├── auth.py      # POST /auth/login
-│   │       ├── cameras.py   # GET/POST/PATCH/DELETE /cameras
-│   │       ├── violations.py# GET /violations, GET /violations/recent, POST /violations/ingest
-│   │       ├── analytics.py # GET /analytics/violations-by-class, GET /analytics/cameras-recap
-│   │       ├── health.py    # GET /health (public)
-│   │       └── snapshots.py # GET /snapshots/:filename (authed)
-│   ├── alembic/             # DB migrations
-│   ├── tests/               # pytest smoke tests
-│   ├── seed.py              # First-run user seeding
-│   ├── requirements.txt     # Pinned Python deps
-│   ├── Dockerfile           # Multi-stage, non-root runtime
-│   ├── docker-compose.yml   # Server + Postgres
-│   └── .env.example         # Environment template
-│
-├── inference/               # Jetson Orin Nano inference pipeline
-│   ├── main.py              # Entry point
-│   ├── detector.py          # TensorRT YOLOv8n wrapper
-│   ├── pipeline.py          # GStreamer multi-RTSP manager
-│   ├── emitter.py           # Batched violation emitter
-│   ├── watchdog.py          # Stream health + server status sync
-│   ├── config.py            # All tuneable parameters
-│   └── README.md            # Jetson setup guide
-│
-├── nginx/nginx.conf         # Reverse proxy + TLS termination
-├── cron/purge_snapshots.sh  # 30-day snapshot retention
-├── systemd/                 # Service unit files
-├── docs/DEPLOYMENT.md       # Full deployment guide
-└── HANDOFF_TO_ANTIGRAVITY.md
+## Architecture
+
+- `src/` — React/Vite dashboard
+- `stream_server.py` — local RTSP-to-MJPEG and snapshot proxy
+- Live backend — configured with `VITE_API_BASE_URL`
+
+The backend and Jetson inference services are maintained separately. This repository contains only the dashboard and its local camera-stream proxy.
+
+## Configuration
+
+Copy `.env.example` to `.env` and update the values:
+
+```env
+VITE_API_BASE_URL=http://10.42.0.251:8000
+VITE_STREAM_URL=http://localhost:8080
 ```
 
-## Quick start (development)
+Both the React application and `stream_server.py` read `VITE_API_BASE_URL`, so the backend address is configured in one place.
+
+## Development
 
 ```bash
-# Backend
-cd server
-pip install -r requirements.txt
-export DATABASE_URL="postgresql+asyncpg://pln_apd:secret@localhost:5432/pln_apd_db"
-export JWT_SECRET_KEY="dev-secret-do-not-use-in-prod"
-export JETSON_SERVICE_KEY="dev-service-key"
-uvicorn app.main:app --reload
-
-# Frontend
 npm install
+python -m pip install -r requirements.txt
+npm run stream
 npm run dev
 ```
 
-See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for full production deployment.
+The dashboard runs on port `3000` and the stream proxy on port `8080` by default.
 
-## API base
+## Production build
 
-`http://192.168.2.115:8000` — PLN LAN only.
+```bash
+npm run build
+npm run preview
+```
 
-## Key design decisions
-
-- **No internet exposure** — entire stack runs on isolated `192.168.2.0/24` LAN
-- **TensorRT FP16** — mandatory for ≥4 FPS on Jetson Orin Nano
-- **English YOLO labels** in DB — Indonesian translation is FE-only (see `src/constants/masterClasses.js`)
-- **Batched writes** — Jetson emits per 1-2s window, not per-frame
-- **Auhtored snapshots** — served via authed `/snapshots/:filename`, not public static files
+The generated `dist/` directory is intentionally excluded from Git.

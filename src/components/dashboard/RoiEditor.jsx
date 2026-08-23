@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { MapPin, RotateCcw, Undo2, Save, RefreshCw, Check, ImageOff, BoxSelect, Trash2 } from 'lucide-react';
-import { getViolations, fetchSnapshotBlob, updateCameraRoi, resolveSnapshotUrl, deleteCameraRoi } from '../../services/api';
+import { getViolations, fetchSnapshotBlob, updateCameraRoi, resolveSnapshotUrl, deleteCameraRoi, getCameraSnapshotUrl } from '../../services/api';
 
 const DEFAULT_FRAME_WIDTH = 1920;
 const DEFAULT_FRAME_HEIGHT = 1080;
@@ -44,7 +44,7 @@ export default function RoiEditor({ camera, onSaved }) {
 
       // 2. Fallback: Live Snapshot dari Local Stream Proxy jika RTSP aktif
       if (camera.rtsp) {
-        setRefImage(`http://localhost:8080/snapshot/${encodeURIComponent(camera.id)}`);
+        setRefImage(getCameraSnapshotUrl(camera.id));
         setRefSource('snapshot');
         setImgLoading(false);
         return;
@@ -122,6 +122,9 @@ export default function RoiEditor({ camera, onSaved }) {
       setIsActive(false);
       setSaved(false);
       onSaved?.({ roi_points: [], roi_enabled: false });
+    } else {
+      setSaveError(true);
+      setTimeout(() => setSaveError(false), 3000);
     }
   };
 

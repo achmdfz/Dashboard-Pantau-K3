@@ -16,12 +16,6 @@ env/
 *.key
 *.pem
 
-# TensorRT engine (device-specific, large binary)
-*.engine
-*.plan
-*.trt
-calibration.cache
-
 # Snapshots (runtime data)
 snapshots/
 
@@ -41,7 +35,3 @@ dist/
 # Logs
 *.log
 logs/
-
-# DB
-*.sqlite3
-*.db

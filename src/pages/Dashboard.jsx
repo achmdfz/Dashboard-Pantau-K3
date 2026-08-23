@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { MapPin } from 'lucide-react';
 import TopHeader from '../components/layout/TopHeader';
 import CameraWall from '../components/dashboard/CameraWall';

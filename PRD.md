@@ -1,52 +1,47 @@
-# 📋 Product Requirement Document (PRD)
+# Product Requirements — PANTAU APD
 
-## **Sistem Monitoring & Logging Kelengkapan APD Real-Time**
-**PT PLN Indonesia Power UBP Semarang**[cite: 3]
+## Objective
 
----
+Provide a real-time dashboard for monitoring personal protective equipment (APD) compliance at PT PLN Indonesia Power UBP Semarang.
 
-### **1. System Overview & Objective**
-Sistem ini dirancang untuk mendigitalisasi dan mengotomatisasi pengawasan Keselamatan dan Kesehatan Kerja (K3 / HSE) di **PT PLN Indonesia Power UBP Semarang**[cite: 3]. 
+## Current system boundary
 
-Sistem memanfaatkan model **YOLOv8** pada edge device **Nvidia Jetson Orin Nano** untuk memproses *live video stream* secara lokal. Metadata hasil deteksi (timestamp, ID kamera, daftar APD terdeteksi/hilang, dan *file path snapshot*) dikirim ke basis data server pusat (**192.168.2.115:8000**), sedangkan *stream video* dikirim langsung ke browser via WebRTC/HLS tanpa disimpan ke basis data.
+This repository owns:
 
----
+- React/Vite dashboard
+- Camera MJPEG and snapshot proxy
+- Translation between backend APD fields and dashboard view models
 
-### **2. Target Stack & Environment**
-* **Frontend Framework**: React.js (Vite) + React Router v6
-* **Styling & UI**: Tailwind CSS (Native Dark Mode, Glassmorphic cards)
-* **Icons & Charts**: `lucide-react`, `recharts`
-* **Edge Hardware**: Nvidia Jetson Orin Nano (YOLOv8 Edge Inference)
-* **Backend API & DB IP**: `http://192.168.2.115:8000` (FastAPI / PostgreSQL)
+The live backend, database, detection model, and Jetson inference service are maintained separately.
 
----
+## Core capabilities
 
-### **3. Brand Identity & Color Palette**
-Dashboard menggunakan **PLN Corporate Identity Palette** yang disesuaikan untuk ruang kendali (control room) 24/7[cite: 3]:
+- Display live camera feeds and camera details
+- Show recent APD violations with snapshots and confidence scores
+- Filter and export violation reports
+- Display violation analytics and per-camera recap
+- Configure cameras, required APD, ROI, and AI status for authorized users
+- Support dark and light themes
 
-* **Base Surface (Dark Mode Default)**: `#0B0F19` / `bg-slate-950` (Ultra dark slate neutral)
-* **Card Container**: `#0F172A` / `bg-slate-900/90 border-slate-800`
-* **PLN Electric Cyan (Primary Accent)**: `#00A3E0` / `#38BDF8` (`text-sky-400`, focus outlines, camera IDs)
-* **PLN Lightning Gold (Secondary Accent)**: `#FFC72C` / `#FBBF24` (`text-amber-400`, status warnings)
-* **K3 Danger Red (Violation)**: `#F43F5E` / `bg-rose-500/10 text-rose-400 border-rose-500/40`
-* **K3 Success Green (Compliant/Online)**: `#10B981` / `bg-emerald-500/10 text-emerald-400`
+## Configuration
 
----
+- `VITE_API_BASE_URL` — live backend base URL
+- `VITE_STREAM_URL` — local camera-stream proxy URL
 
-### **4. Master Classes & Role-Based Access Control (RBAC)**
+No deployment-specific IP address should be embedded in application components.
 
-#### **4.1. Master Object Classes (`src/constants/masterClasses.js`)**
-```javascript
-export const MASTER_CLASSES = [
-  "person",
-  "helmet",
-  "glasses",
-  "boots",
-  "gloves",
-  "wearpack",
-  "no helmet",
-  "no glasses",
-  "no boots",
-  "no gloves",
-  "no wearpack"
-];
+## APD violation classes
+
+- no helmet
+- no glasses
+- no boots
+- no gloves
+- no wearpack
+
+The Indonesian display labels are maintained in `src/constants/masterClasses.js`.
+
+## Access control
+
+- Authentication is performed by the live backend.
+- The frontend requires a non-expired JWT session.
+- Backend authorization remains mandatory for every protected mutation; frontend role checks are presentation controls only.

@@ -3,23 +3,6 @@
  * These 11 classes are the single source of truth for all detection rules.
  * Reference: PRD §4.1
  */
-export const MASTER_CLASSES = [
-  "person",
-  "helmet",
-  "glasses",
-  "boots",
-  "gloves",
-  "wearpack",
-  "no helmet",
-  "no glasses",
-  "no boots",
-  "no gloves",
-  "no wearpack",
-];
-
-/** Classes that represent APD compliance (items being worn) */
-export const COMPLIANT_CLASSES = ["helmet", "glasses", "boots", "gloves", "wearpack"];
-
 /** Classes that represent APD violations (items missing) */
 export const VIOLATION_CLASSES = ["no helmet", "no glasses", "no boots", "no gloves", "no wearpack"];
 
@@ -51,4 +34,3 @@ export const EQUIPMENT_LABELS_ID = {
   "no gloves": "Sarung Tangan",
   "no wearpack": "Wearpack",
 };
-

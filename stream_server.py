@@ -1,5 +1,4 @@
 import os
-import sys
 import time
 import threading
 import cv2
@@ -8,6 +7,9 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
 import uvicorn
+from dotenv import load_dotenv
+
+load_dotenv()
 
 print("[StreamProxy] Initializing application...", flush=True)
 
@@ -23,10 +25,9 @@ app.add_middleware(
 
 # NOTE: confirm this matches the real backend host currently in use
 # (it's been .115 / .161 / .168 at different points) — override via env var.
-BACKEND_API_URL = os.environ.get(
-    "BACKEND_API_URL",
-    os.environ.get("ZAKA_API_URL", "http://10.42.0.251:8000"),
-).rstrip("/")
+BACKEND_API_URL = os.environ.get("VITE_API_BASE_URL", "").rstrip("/")
+if not BACKEND_API_URL:
+    raise RuntimeError("VITE_API_BASE_URL must be set in .env or the process environment")
 _CAMERA_CACHE = {}
 _CAMERA_CACHE_TTL = 300
 

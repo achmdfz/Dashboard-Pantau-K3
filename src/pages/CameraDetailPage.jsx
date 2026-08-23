@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import TopHeader from '../components/layout/TopHeader';
 import RoiEditor from '../components/dashboard/RoiEditor';
-import AiScheduleControl from '../components/dashboard/AiScheduleControl';
+import AiStatusControl from '../components/dashboard/AiStatusControl';
 import ViolationFeed from '../components/dashboard/ViolationFeed';
 import useCameraLocations from '../hooks/useCameraLocations';
 import { useAuth, ROLES } from '../context/AuthContext';
@@ -22,6 +22,7 @@ export default function CameraDetailPage() {
   const [camera, setCamera] = useState(null);
   const [loading, setLoading] = useState(true);
   const [streamError, setStreamError] = useState(false);
+  const [actionError, setActionError] = useState('');
 
   // Admin edit state
   const [editMode, setEditMode]       = useState(false);
@@ -70,7 +71,13 @@ export default function CameraDetailPage() {
 
   const handleSaveAdmin = async () => {
     setSaving(true);
-    await updateCamera(id, editFields);
+    setActionError('');
+    const result = await updateCamera(id, editFields);
+    if (!result) {
+      setSaving(false);
+      setActionError('Perubahan kamera gagal disimpan.');
+      return;
+    }
     await refreshCamera();
     setSaving(false);
     setEditMode(false);
@@ -79,14 +86,26 @@ export default function CameraDetailPage() {
   const handleDelete = async () => {
     if (!confirmDelete) { setConfirmDelete(true); return; }
     setDeleting(true);
-    await deleteCamera(id);
+    setActionError('');
+    const result = await deleteCamera(id);
+    if (!result) {
+      setDeleting(false);
+      setActionError('Kamera gagal dihapus.');
+      return;
+    }
     dataEvents.emit(EVENTS.CAMERAS_CHANGED);
     navigate('/', { replace: true });
   };
 
   const handleSaveRules = async () => {
     setRulesSaving(true);
-    await updateCameraRules(id, [...activeRules]);
+    setActionError('');
+    const result = await updateCameraRules(id, [...activeRules]);
+    if (!result) {
+      setRulesSaving(false);
+      setActionError('Aturan APD gagal disimpan.');
+      return;
+    }
     await refreshCamera();
     setRulesSaving(false);
     setRulesSaved(true);
@@ -162,6 +181,7 @@ export default function CameraDetailPage() {
     <div className="flex flex-col min-h-screen">
       <TopHeader />
       <main className="flex-1 p-4 max-w-7xl mx-auto w-full space-y-4 animate-fade-in">
+        {actionError && <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-500">{actionError}</div>}
 
         {/* ── Back + Title ── */}
         <div className="flex items-center gap-3">
@@ -413,8 +433,8 @@ export default function CameraDetailPage() {
             {isManager() && (
               <div className="glass-card p-4 space-y-3">
 
-                {/* ── AI Toggle & Schedule ── */}
-                <AiScheduleControl
+                {/* AI status */}
+                <AiStatusControl
                   camera={camera}
                   onUpdated={async (updates) => {
                     setCamera(c => ({ ...c, ...updates }));
